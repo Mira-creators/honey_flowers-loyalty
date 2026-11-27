@@ -99,6 +99,15 @@ export interface VersionedState {
   version: number;
 }
 
+/**
+ * B4: writes of ANOTHER module (stock sale) that must land in the same transaction as the loyalty facts.
+ * Opaque to the service; each repository defines what it accepts:
+ *  - D1Repository: D1PreparedStatement[] — appended to the saveOutcome batch after the version check,
+ *    so a version conflict or any failing statement rolls back the loyalty facts AND these writes;
+ *  - InMemoryRepository: `() => void` callbacks, run before the state is committed; a throw aborts both.
+ */
+export type ExtraWrites = readonly unknown[];
+
 /** Another writer saved this client's state after we loaded it. Retry. */
 export class ConcurrencyError extends Error {
   constructor(message = 'client state was modified concurrently') {
@@ -132,7 +141,7 @@ export interface Repository {
    * `after` (state with the outcome applied, rules, now) lets the repository
    * update per-client summary rows atomically with the facts.
    */
-  saveOutcome(clientId: string, outcome: Outcome, expectedVersion: number, after?: SavedState): Promise<void>;
+  saveOutcome(clientId: string, outcome: Outcome, expectedVersion: number, after?: SavedState, extra?: ExtraWrites): Promise<void>;
 
   findPurchaseById(purchaseId: string): Promise<PurchaseRecord | null>;
   /** idempotency_key is globally unique in the DB. */

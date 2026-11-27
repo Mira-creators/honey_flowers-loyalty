@@ -10,9 +10,11 @@ import {
 import {
   ConcurrencyError,
   type ClientProfile,
+  type ExtraWrites,
   type NewClient,
   type Repository,
   type RulesVersion,
+  type SavedState,
   type StaffMember,
   type VersionedState,
 } from './repository.js';
@@ -131,10 +133,15 @@ export class InMemoryRepository implements Repository {
     return out;
   }
 
-  async saveOutcome(clientId: string, outcome: Outcome, expectedVersion: number): Promise<void> {
+  async saveOutcome(clientId: string, outcome: Outcome, expectedVersion: number, _after?: SavedState, extra?: ExtraWrites): Promise<void> {
     const s = this.states.get(clientId);
     if (!s) throw new Error(`client ${clientId} not found`);
     if (s.version !== expectedVersion) throw new ConcurrencyError();
+    // B4: other modules' writes run first; a throw aborts before anything is committed (like a D1 batch).
+    for (const w of extra ?? []) {
+      if (typeof w !== 'function') throw new Error('InMemoryRepository: extra writes must be callbacks');
+      (w as () => void)();
+    }
     const withIds: Outcome = {
       ...outcome,
       ledger: outcome.ledger.map((e) => ({ ...e, id: e.id ?? String(++this.ledgerSeq) })),
