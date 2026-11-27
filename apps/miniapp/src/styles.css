@@ -80,7 +80,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .b.full { grid-column: 1 / -1; width: 100%; justify-content: center; }
 .b.big { min-height: 52px; font-size: var(--fs-md); }
 .b:disabled { opacity: .5; cursor: default; }
-.link { border: 0; background: none; color: var(--c-accent-deep); font: 700 var(--fs-sm) var(--font-body); cursor: pointer; padding: var(--sp-2h) var(--sp-1); min-height: 36px; }
+.link { border: 0; background: none; color: var(--c-accent-deep); font: 700 var(--fs-sm) var(--font-body); cursor: pointer; padding: var(--sp-2h) var(--sp-1); min-height: var(--tap); }
 .link.bad { color: var(--c-bad); }
 .back { border: 0; background: none; color: var(--c-muted); font: 600 var(--fs-md) var(--font-body); padding: 0 0 var(--sp-2h); cursor: pointer; }
 
@@ -175,7 +175,7 @@ select + .calc, select { margin-bottom: var(--sp-2h); }
 /* owner: clients */
 .hdr-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2h); }
 .hdr-row .h { margin-bottom: 0; }
-.b.sm { min-height: 36px; padding: var(--sp-1h) var(--sp-3); font-size: var(--fs-sm); }
+.b.sm { min-height: var(--tap); padding: var(--sp-1h) var(--sp-3); font-size: var(--fs-sm); }
 .search.one { grid-template-columns: 1fr; }
 .chips.scroll { flex-wrap: nowrap; overflow-x: auto; margin: var(--sp-2h) calc(-1 * var(--sp-0)) var(--sp-1); padding: var(--sp-0); scrollbar-width: none; }
 .chips.scroll::-webkit-scrollbar { display: none; }
@@ -229,7 +229,7 @@ textarea { width: 100%; border: 1px solid var(--c-line); background: var(--c-sur
 .mc-btn { border: 1px solid var(--c-line); background: var(--c-surface); color: var(--c-accent-deep); border-radius: var(--r-pill); padding: var(--sp-1) var(--sp-2h); font: 700 var(--fs-xs) var(--font-body); cursor: pointer; min-height: 30px; }
 .mc-head { justify-content: flex-start; }
 .mc-bar { display: flex; align-items: center; gap: var(--sp-2); padding: calc(8px + env(safe-area-inset-top, 0px)) var(--sp-4) var(--sp-2); background: var(--c-surface); border-bottom: 1px solid var(--c-line); }
-.mc-back { border: 0; background: none; color: var(--c-accent-deep); font: 700 var(--fs-md) var(--font-body); cursor: pointer; padding: var(--sp-1h) var(--sp-0); min-height: 36px; }
+.mc-back { border: 0; background: none; color: var(--c-accent-deep); font: 700 var(--fs-md) var(--font-body); cursor: pointer; padding: var(--sp-1h) var(--sp-0); min-height: var(--tap); }
 .mc-title { margin-left: auto; margin-right: 76px; font-size: var(--fs-xs); font-weight: 700; color: var(--c-muted); text-transform: uppercase; letter-spacing: .06em; }
 
 /* demo data progress (screens/testbar.ts) */

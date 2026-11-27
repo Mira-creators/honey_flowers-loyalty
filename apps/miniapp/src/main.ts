@@ -21,7 +21,6 @@ import { testButton } from './screens/testbar';
 import { myCardView } from './screens/myCard';
 import { legalPageView, reconsentView } from './screens/legal';
 import { installUi } from './ui/install'; // B1: «нет сети» banner, closeSheet
-import './screens/kitShowcase'; // B1: component showcase (test panel)
 import { floristInStock, ST, stockBack, stockBoot, stockKey, stockNav, stockView } from './screens/stock';
 
 const root = document.getElementById('app')!;

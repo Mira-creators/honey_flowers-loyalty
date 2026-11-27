@@ -8,6 +8,7 @@ import { esc, toast, sheet, closeLayer, fmt } from '../ui/dom';
 import { loadOwnerTab } from './owner';
 import { loadRecent } from './staff';
 import { ST } from './stock';
+import { openKitShowcase } from './kitShowcase';
 
 export const testButton = () => S.me?.testMode ? `<button class="test-fab" data-act="openTest" aria-label="Панель тестирования">🧪 Тест</button>` : '';
 
@@ -129,3 +130,7 @@ actions.demoClear = async el => {
   } catch (e) { toast((e as ApiErr).message, 'error'); }
   finally { demoBusy = false; }
 };
+
+// CODE-17: the showcase stays in the bundle (≈4 KB gzip). A lazy chunk would turn the bundle into an ES module
+// with exports, which the jsdom e2e/QA harnesses (they eval one file) cannot run.
+actions.openKit = () => openKitShowcase();

@@ -75,7 +75,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--c-focus); outlin
 .sheet::before { content: ""; display: block; width: 40px; height: 4px; border-radius: var(--r-pill); background: var(--c-line); margin: calc(-1 * var(--sp-2)) auto var(--sp-3); }
 .sheet-h { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); margin-bottom: var(--sp-2); }
 .sheet-h h4 { margin: 0; }
-.sheet-h .x { border: 0; background: var(--c-surface2); color: var(--c-muted); width: var(--tap-sm); height: var(--tap-sm); border-radius: 50%; display: grid; place-items: center; cursor: pointer; flex: none; }
+.sheet-h .x { border: 0; background: var(--c-surface2); color: var(--c-muted); width: var(--tap); height: var(--tap); border-radius: 50%; display: grid; place-items: center; cursor: pointer; flex: none; }
 .sheet-h .x svg { width: 18px; height: 18px; }
 .sheet-foot { position: sticky; bottom: calc(-1 * (var(--sp-6) + env(safe-area-inset-bottom, 0px))); background: var(--c-surface); padding: var(--sp-3) 0 var(--sp-1); margin-top: var(--sp-2); display: grid; gap: var(--sp-2); }
 
@@ -141,3 +141,12 @@ input:focus, select:focus, textarea:focus { border-color: var(--c-focus); outlin
 .kit-box { border: var(--line-w) dashed var(--c-line); border-radius: var(--r-card); }
 .kit-bar { flex-wrap: wrap; }
 .kit-bar .chips { order: 3; width: 100%; }
+
+/* ---------- UI-17: любая цель касания не меньше 44 px (Apple HIG, WCAG 2.5.5) ---------- */
+.b, .b.sm, .chip, .langs button, .seg2 button, .tog, .link, input, select { min-height: var(--tap); }
+.chip, .langs button { display: inline-flex; align-items: center; justify-content: center; }
+.back { display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 var(--sp-3) 0 0; margin-bottom: var(--sp-1); }
+.link { display: inline-flex; align-items: center; }
+/* Флажок: видимый квадрат 22 px, но нажимается вся строка с подписью высотой от 44 px. */
+.check { min-height: var(--tap); align-items: center; grid-template-columns: 24px 1fr; }
+.check input { width: 22px; height: 22px; margin: 0; }
