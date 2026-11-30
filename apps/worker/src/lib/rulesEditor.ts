@@ -17,6 +17,7 @@ export function toEditable(rules: LoyaltyRules): EditableRulesDTO {
     welcomeBonus: rules.welcomeBonus,
     reversalWindowHours: rules.reversalWindowHours,
     staffCanReverse: rules.staffCanReverse,
+    redeemBeforeClaim: rules.redeemBeforeClaim,
     levelMode: rules.levels.mode,
     levelBy: rules.levels.criterion,
     levelWindowDays: rules.levels.windowDays,
@@ -58,6 +59,7 @@ export const editableRulesSchema = z
     reversalWindowHours: int(1, 720).optional(),
     // Fields added with the owner's rules (0011). Older Mini App builds do not send them: keep the current values.
     staffCanReverse: z.boolean().optional(),
+    redeemBeforeClaim: z.boolean().optional(),
     levelMode: z.enum(['rolling', 'sticky']).optional(),
     levelBy: z.enum(['sum', 'count']).optional(),
     levelWindowDays: int(1, 3650).nullable().optional(),
@@ -141,6 +143,7 @@ export function applyEditable(current: LoyaltyRules, input: unknown): LoyaltyRul
     welcomeBonus: e.welcomeBonus,
     reversalWindowHours: e.reversalWindowHours ?? current.reversalWindowHours,
     staffCanReverse: e.staffCanReverse ?? current.staffCanReverse,
+    redeemBeforeClaim: e.redeemBeforeClaim ?? current.redeemBeforeClaim,
     birthdayReward: {
       ...br,
       enabled: e.birthdayEnabled ?? br.enabled,

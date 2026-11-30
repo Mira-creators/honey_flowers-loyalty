@@ -3,6 +3,7 @@ import { dayNumberFromKey, defaultRules, keyFromDayNumber, localDateKey, RULES_V
 import { placeholderTelegramId } from '@honey/service';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import migration0011 from '../migrations/0011_owner_rules.sql?raw';
+import migration0040 from '../migrations/0040_min_purchase_for_cell.sql?raw';
 import { createContext } from '../src/context.js';
 import { runDailyJob } from '../src/cron.js';
 import { nextCheckOn, nextChecksSql } from '../src/lib/expirySchedule.js';
@@ -64,11 +65,20 @@ function rulesSection(): string[] {
     .filter(Boolean);
 }
 
+/** What 0011 embedded: the questionnaire rules of 27.11 (before API-5/API-11 of 01.12). */
+const RULES_0011 = (() => {
+  const r = JSON.parse(JSON.stringify(defaultRules));
+  r.honeycomb.minPurchaseForCell = 0;
+  delete r.redeemBeforeClaim;
+  return r;
+})();
+const statements = (sql: string) => sql.split(/;\s*\n/).map((x) => x.replace(/^\s*--.*$/gm, '').trim()).filter(Boolean);
+
 describe('migration 0011', () => {
   it('embeds exactly packages/core defaultRules', () => {
     const m = /json_set\('(\{.*\})', '\$\.version'/.exec(migration0011);
     expect(m).toBeTruthy();
-    expect(JSON.parse(m![1]!)).toEqual(JSON.parse(JSON.stringify(defaultRules)));
+    expect(JSON.parse(m![1]!)).toEqual(RULES_0011);
   });
 
   it('switches a database that still runs the placeholder rules; never touches owner edits', async () => {
@@ -77,7 +87,7 @@ describe('migration 0011', () => {
     for (const s of rulesSection()) await DB().prepare(s).run();
     const active = await repo().getActiveRules();
     expect(active.id).toBe(2);
-    expect({ ...active.rules, version: 1 }).toEqual(JSON.parse(JSON.stringify(defaultRules)));
+    expect({ ...active.rules, version: 1 }).toEqual({ ...RULES_0011, redeemBeforeClaim: false });
     expect(await nextOf(c.id)).toBe(localDateKey(new Date(), 'Asia/Tashkent')); // the daily job looks at everybody once
     // run again: nothing new (the active rules are not the placeholder any more)
     for (const s of rulesSection()) await DB().prepare(s).run();
@@ -92,17 +102,42 @@ describe('migration 0011', () => {
   });
 });
 
+// ---------------------------------------------------------------- migration 0040 (API-11)
+
+describe('migration 0040: minimum purchase for a cell 50 000', () => {
+  it('turns the 0011 rules into today\'s defaults as a new version; a second run and owner edits are untouched', async () => {
+    await seedRules(RULES_V1_PLACEHOLDER);
+    await register(C1);
+    for (const s of rulesSection()) await DB().prepare(s).run();
+    for (const s of statements(migration0040)) await DB().prepare(s).run();
+    const active = await repo().getActiveRules();
+    expect(active.id).toBe(3);
+    expect(active.rules.honeycomb.minPurchaseForCell).toBe(50_000);
+    expect({ ...active.rules, version: 1 }).toEqual(JSON.parse(JSON.stringify(defaultRules)));
+    expect((await repo().getRulesVersion(2))!.honeycomb.minPurchaseForCell).toBe(0); // history kept
+    for (const s of statements(migration0040)) await DB().prepare(s).run();
+    expect((await repo().getActiveRules()).id).toBe(3);
+
+    // the owner set her own minimum: kept
+    await resetDb();
+    await seedRules({ ...defaultRules, honeycomb: { ...defaultRules.honeycomb, minPurchaseForCell: 20_000 } });
+    for (const s of statements(migration0040)) await DB().prepare(s).run();
+    const kept = await repo().getActiveRules();
+    expect([kept.id, kept.rules.honeycomb.minPurchaseForCell]).toEqual([1, 20_000]);
+  });
+});
+
 // ---------------------------------------------------------------- Л1, Л2, Л5: levels by count, sticky, welcome bonus
 
 describe('owner rules through the API', () => {
   it('welcome 15 000 spendable at once within 50 %; levels by purchase days; level kept until …', async () => {
     const reg = await register(C1);
     expect(reg.client!.balance).toBe(15_000);
-    expect(reg.rules).toMatchObject({ levelBy: 'count', levelMode: 'sticky', levelWindowDays: 90, levelResetDays: 90, welcomeBonus: 15_000, birthdayPct: 10, minPurchaseForCell: 0 });
+    expect(reg.rules).toMatchObject({ levelBy: 'count', levelMode: 'sticky', levelWindowDays: 90, levelResetDays: 90, welcomeBonus: 15_000, birthdayPct: 10, minPurchaseForCell: 50_000 });
     const id = reg.client!.id;
-    // first order: 40 000, мёд up to 50 % = 20 000, balance 15 000 → 15 000
-    const p1 = await buy(FLORIST, id, 40_000, { redeem: true });
-    expect(p1.preview).toMatchObject({ redeemed: 15_000, paid: 25_000, cashback: 250, pct: 1, cell: 1 });
+    // first order: 60 000 (a cell needs ≥ 50 000, API-11), мёд up to 50 % = 30 000, balance 15 000 → 15 000
+    const p1 = await buy(FLORIST, id, 60_000, { redeem: true });
+    expect(p1.preview).toMatchObject({ redeemed: 15_000, paid: 45_000, cashback: 450, pct: 1, cell: 1 });
     // a second order the same day: no cell, does not count for the level
     const p2 = await buy(FLORIST, id, 30_000);
     expect(p2.preview.cell).toBeNull();

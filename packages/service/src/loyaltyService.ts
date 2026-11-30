@@ -358,7 +358,7 @@ export class LoyaltyService {
     const { outcome } = await this.execute(
       client.id,
       ({ rules, state, now }) =>
-      applyPurchase(
+      (assertRedeemAllowed(rules, client, input.redeemPoints ?? 0, state, input.idempotencyKey), applyPurchase(
         rules,
         state,
         {
@@ -371,7 +371,7 @@ export class LoyaltyService {
           useRewardId: input.useRewardId ?? null,
         },
         now,
-      ),
+      )),
       { keys: [input.idempotencyKey], rewardIds: input.useRewardId ? [input.useRewardId] : [] },
       opts.withWrites ? ({ outcome, now }) => opts.withWrites!({ purchase: outcome.purchase!, outcome, now }) : undefined,
     );
@@ -385,7 +385,7 @@ export class LoyaltyService {
     if (!client) throw new NotFoundError('client not found');
     const { outcome, state } = await this.execute(
       client.id,
-      ({ rules, state, now }) => redeem(rules, state, { ...input, staffId: staff.id }, now),
+      ({ rules, state, now }) => (assertRedeemAllowed(rules, client, input.points ?? 1, state, input.idempotencyKey), redeem(rules, state, { ...input, staffId: staff.id }, now)),
       { keys: [input.idempotencyKey], rewardIds: input.rewardId ? [input.rewardId] : [] },
     );
     return { replayed: outcome.replayed, balance: balanceOf(state), events: outcome.events };
@@ -464,4 +464,18 @@ export function publicPurchase(p: PurchaseRecord) {
     reversedReason: p.reversedReason,
     result: p.result,
   };
+}
+
+/**
+ * API-5: a card whose owner has not opened the bot (telegramId < 0: opened for a phone or imported;
+ * demo records excluded) only accumulates мёд unless the owner allows spending it (rules.redeemBeforeClaim).
+ */
+export function redeemAllowed(rules: LoyaltyRules, client: Pick<ClientProfile, 'telegramId' | 'demo'>): boolean {
+  return rules.redeemBeforeClaim || client.telegramId >= 0 || !!client.demo;
+}
+function assertRedeemAllowed(rules: LoyaltyRules, client: ClientProfile, points: number, state: ClientState, key: string): void {
+  if (points <= 0 || redeemAllowed(rules, client)) return;
+  // A replay of an operation saved before the rule changed stays a replay.
+  if (state.purchases.some((p) => p.idempotencyKey === key) || state.ledger.some((l) => l.idempotencyKey === key)) return;
+  throw new LoyaltyError('REDEEM_NOT_CLAIMED', 'card not claimed in the bot yet: мёд can only be accumulated');
 }

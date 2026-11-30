@@ -19,7 +19,7 @@ import {
   type PurchaseInput,
   type PurchaseLine,
 } from '@honey/core';
-import { maskPhone, normalizePhone, phoneDigits, PhoneTakenError, placeholderTelegramId, type ClientProfile } from '@honey/service';
+import { maskPhone, normalizePhone, phoneDigits, PhoneTakenError, placeholderTelegramId, redeemAllowed, type ClientProfile } from '@honey/service';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { actingStaff, requireRole, STAFF_ROLES, type Caller, type Vars } from '../auth.js';
@@ -175,11 +175,13 @@ function planPurchase(
   idempotencyKey: string,
   staffId: string | null,
   now: Date,
+  /** API-5: false for a card not yet claimed in the bot (unless the rules allow it) — мёд only accumulates. */
+  canRedeem = true,
 ): PlannedPurchase {
   const lines = linesOf(req.amount);
   const giftId = req.giftId ?? null;
   const prior = state.purchases.find((p) => p.idempotencyKey === idempotencyKey);
-  const maxRedeem = maxRedeemable(rules, state, lines, giftId, now);
+  const maxRedeem = canRedeem ? maxRedeemable(rules, state, lines, giftId, now) : 0;
   // On a replay reuse what was redeemed originally, so the engine recognises the same request.
   const redeemPoints = prior ? prior.pointsRedeemed : req.redeem ? maxRedeem : 0;
   return {
@@ -220,12 +222,13 @@ export function assertNotOwnCard(_app: AppContext, caller: Caller, client: Clien
 staffRoutes.post('/purchase/preview', async (c) => {
   const app = c.get('app');
   const req = previewSchema.parse(await c.req.json());
-  assertNotOwnCard(app, c.get('caller'), await ensureClient(app, req.clientId));
+  const client = await ensureClient(app, req.clientId);
+  assertNotOwnCard(app, c.get('caller'), client);
   const now = app.now();
   const { rules } = await app.repo.getActiveRules(now);
   checkAmount(rules, req.amount);
   const { state } = await app.repo.loadClientState(req.clientId, { now, rules, rewardIds: req.giftId ? [req.giftId] : [] });
-  const plan = planPurchase(rules, state, req, 'preview', `preview-${crypto.randomUUID()}`, null, now);
+  const plan = planPurchase(rules, state, req, 'preview', `preview-${crypto.randomUUID()}`, null, now, redeemAllowed(rules, client));
   const outcome = applyPurchase(rules, state, plan.input, now);
   const body: PurchasePreviewDTO = previewFromSummary(outcome.purchase!.result!, plan.maxRedeem, outcome.rewardsUnlocked);
   return c.json(body);
@@ -235,7 +238,8 @@ staffRoutes.post('/purchase', async (c) => {
   const app = c.get('app');
   const caller = c.get('caller');
   const req = purchaseSchema.parse(await c.req.json());
-  assertNotOwnCard(app, caller, await ensureClient(app, req.clientId));
+  const client = await ensureClient(app, req.clientId);
+  assertNotOwnCard(app, caller, client);
   checkAmount((await app.repo.getActiveRules(app.now())).rules, req.amount);
   const other = await app.repo.findPurchaseByIdempotencyKey(req.idempotencyKey);
   if (other && other.clientId !== req.clientId) {
@@ -244,7 +248,7 @@ staffRoutes.post('/purchase', async (c) => {
   const staff = actingStaff(caller);
   const purchaseId = crypto.randomUUID();
   const res = await app.service.execute<{ maxRedeem: number }>(req.clientId, ({ rules, state, now }) => {
-    const plan = planPurchase(rules, state, req, purchaseId, req.idempotencyKey, staff.id, now);
+    const plan = planPurchase(rules, state, req, purchaseId, req.idempotencyKey, staff.id, now, redeemAllowed(rules, client));
     const prior = state.purchases.find((p) => p.idempotencyKey === req.idempotencyKey);
     if (prior && (prior.amount !== req.amount || (prior.rewardUsedId ?? null) !== (req.giftId ?? null))) {
       throw new LoyaltyError('IDEMPOTENCY_CONFLICT', 'same idempotencyKey, different purchase');

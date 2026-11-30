@@ -253,6 +253,8 @@ export interface EditableRulesDTO {
   reversalWindowHours: number;
   /** Л8 «Сотрудники могут отменять покупки»: false = only the owner reverses. */
   staffCanReverse: boolean;
+  /** API-5: may мёд of a card not yet claimed in the bot be spent (false = it only accumulates). */
+  redeemBeforeClaim: boolean;
   /** Л1: 'sticky' = the level is kept while the client buys at least once per levelResetDays; 'rolling' = always the current metric. */
   levelMode: 'rolling' | 'sticky';
   levelBy: 'sum' | 'count';      // levels[].from are purchase counts ('count') or сум ('sum')
