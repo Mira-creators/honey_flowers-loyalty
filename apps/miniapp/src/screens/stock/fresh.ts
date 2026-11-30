@@ -48,7 +48,7 @@ actions.stWo = (el) => {
   const key = newIdempotencyKey();
   let reason: (typeof REASONS)[number][0] = l.freshness === 'overdue' ? 'wilt' : 'damage';
   const threshold = ST.catalog?.config.writeoffApprovalUzs ?? 200_000;
-  const sh = sheet(`<h4>Списать: ${esc(l.name)}</h4><p>В партии от ${dayTxt(l.receivedOn)}: ${fmt(l.qty)} шт. Списание от ${fmt(threshold)} сум ждёт подтверждения владельца.</p>
+  const sh = sheet(`<h4>Списать: ${esc(l.name)}</h4><p>В партии от ${dayTxt(l.receivedOn)}: ${fmt(l.qty)} шт. Если за день вы списали на ${fmt(threshold)} сум и больше, списание ждёт подтверждения владельца.</p>
     <label class="fl" for="woQty">Сколько списать <small class="mut">(в партии ${l.qty})</small></label><input id="woQty" inputmode="numeric" value="" placeholder="0">
     <div class="chips">${REASONS.map(([v, t]) => `<button class="chip" data-r="${v}" aria-pressed="${v === reason}">${t}</button>`).join('')}</div>
     <input id="woNote" placeholder="Комментарий (для «Другое» обязателен)" maxlength="200">

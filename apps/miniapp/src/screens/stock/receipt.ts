@@ -99,8 +99,9 @@ changes.stRecItem = (el) => {
   const it = ST.catalog?.items.find((i) => i.id === el.value);
   // packs by default only for an empty line: a quantity typed before choosing the sort is pieces,
   // it must not silently become packs (100 → 2 500 roses, audit UI-6)
-  if (it?.unit.pack && !l.qty.trim()) { l.unit = 'pack'; l.per = 'pack'; }
-  else if (!it?.unit.pack || l.unit === 'pack') { l.unit = 'base'; l.per = 'unit'; }
+  // and a unit already chosen is kept when the new sort also comes in packs (audit REV-9: 4 packs → 4 stems)
+  if (it?.unit.pack) { if (!l.qty.trim()) { l.unit = 'pack'; l.per = 'pack'; } }
+  else { l.unit = 'base'; if (l.per === 'pack') l.per = 'unit'; }
   edited(true);
 };
 changes.stRecUnit = (el) => { const l = ST.receipt.lines[k(el)]; if (l) { l.unit = el.value as 'base' | 'pack'; edited(true); } };

@@ -321,6 +321,19 @@ describe('audit API-14: the same adjustment key with another amount is a conflic
   });
 });
 
+describe('audit UI-3 / REV-8: corrections never go below zero, but an old negative balance can be repaid', () => {
+  it('refuses a debit below zero, accepts a partial credit on a legacy negative balance', () => {
+    const sim = new Sim();
+    sim.buy(1_000_000, d0);
+    const t = plusDays(d0, 1);
+    const bal = sim.state.ledger.reduce((a, e) => a + e.amount, 0);
+    expect(() => manualAdjust(sim.rules, sim.state, { idempotencyKey: 'n1', staffId: 's', amount: -(bal + 1), reason: 'Ошибка' }, t)).toThrow(/negative/);
+    // a legacy negative balance (the old rule allowed it)
+    const legacy = { ...sim.state, ledger: [...sim.state.ledger, { ...sim.state.ledger[0]!, id: 'legacy', idempotencyKey: 'legacy', type: 'manual_adjust' as const, amount: -(bal + 4_000), reason: 'legacy' }] };
+    expect(manualAdjust(sim.rules, legacy, { idempotencyKey: 'n2', staffId: 's', amount: 1_000, reason: 'Погашение' }, t).replayed).toBe(false);
+  });
+});
+
 describe('manual adjustment notifies the client', () => {
   it('emits points_adjusted with the signed amount, the new balance and the reason', () => {
     const sim = new Sim();

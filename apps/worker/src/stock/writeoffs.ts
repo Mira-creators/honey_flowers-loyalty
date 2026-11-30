@@ -14,7 +14,7 @@ import type { AppContext } from '../context.js';
 import { HttpError } from '../lib/errors.js';
 import { auditStmt } from './catalog.js';
 import {
-  actorOf, classifyDbError, docByKeyStmt, headerStmt, idemKey, mapPostingError, movesStmt, num, payloadHash, postedStmt, replayOf, requireStock, revStmt,
+  actorOf, backoff, classifyDbError, docByKeyStmt, headerStmt, idemKey, mapPostingError, movesStmt, num, payloadHash, postedStmt, replayOf, requireStock, revStmt,
   strOrNull, stornoStatements, todayOf, totalValue, type DocRow, type MoveIn, type Row,
 } from './core.js';
 
@@ -99,6 +99,15 @@ export async function postWriteoff(app: AppContext, caller: Caller, body: unknow
     const docId = crypto.randomUUID();
     const stmts: D1PreparedStatement[] = [
       headerStmt(db, { id: docId, kind: 'writeoff', docDate, key: req.idempotencyKey, hash, actor, now, approval: big ? 'pending' : 'none', note: req.note ?? null, demo: opts.demo }),
+      // the florist's day total must still be what the threshold was computed from: two write-offs sent at once
+      // must not both slip under it (REV-5). A concurrent one → stale → this loop retries with a fresh read.
+      ...(caller.role !== 'owner' && !big
+        ? [
+            db.prepare(`INSERT INTO stock_guard (ok) SELECT (SELECT COALESCE(SUM(total_value_mu), 0) FROM stock_docs WHERE kind = 'writeoff' AND actor_id = ? AND doc_date = ? AND status = 'posted' AND approval <> 'rejected') = ?`)
+              .bind(actor.id, today, num(day!.results[0]?.v)),
+            db.prepare('DELETE FROM stock_guard'),
+          ]
+        : []),
       movesStmt(db, docId, docDate, actor.id, now, moves),
       db
         .prepare(`INSERT INTO stock_doc_lines (doc_id, line_no, item_id, qty, reason, lot_id) SELECT ?1, key + 1, json_extract(value,'$.i'), json_extract(value,'$.q'), json_extract(value,'$.r'), json_extract(value,'$.o') FROM json_each(?2)`)
@@ -112,7 +121,7 @@ export async function postWriteoff(app: AppContext, caller: Caller, body: unknow
       await db.batch(stmts);
     } catch (e) {
       const k = classifyDbError(e);
-      if (k === 'idempotency' || k === 'lot_bounds') continue;
+      if (k === 'idempotency' || k === 'lot_bounds' || k === 'stale') { if (k === 'stale') await backoff(attempt); continue; }
       mapPostingError(e);
     }
     return writeoffResult(app, docId, false);

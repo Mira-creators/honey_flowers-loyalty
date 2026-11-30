@@ -38,8 +38,9 @@ export async function checkStockInvariants() {
     // while its shortage is open, else to the receipt lots that settled it (up to their room; waste is separate).
     if (r.status === 'disassembled') {
       const rq = Number(r.rq), aq = Number(r.aq), dq = Number(r.dq);
-      if (rq > aq || rq < aq - dq) bad('disassembly return', `${r.id}: returned ${rq} stems, assembled ${aq} (${dq} «в минус»)`);
-      if (Number(r.foreign_lots) === 0 && rq === aq && Number(r.ret) !== Number(r.mv)) bad('disassembly return', `${r.id}: returned ${r.ret} ≠ assembly ${r.mv}`);
+      // strict (audit REV-3): every stem comes back, «в минус» ones included; waste is a separate move
+      if (rq !== aq) bad('disassembly return', `${r.id}: returned ${rq} stems, assembled ${aq} (${dq} «в минус»)`);
+      if (Number(r.foreign_lots) === 0 && Number(r.ret) !== Number(r.mv)) bad('disassembly return', `${r.id}: returned ${r.ret} ≠ assembly ${r.mv}`);
     }
   }
   for (const r of await q(`SELECT s.id, s.reverses_move_id, o.qty AS oq, s.qty AS sq, o.lot_id = s.lot_id AS same, o.reason = s.reason AS sr FROM stock_moves s JOIN stock_moves o ON o.id = s.reverses_move_id`)) {

@@ -158,11 +158,12 @@ export function replayOf(doc: DocRow | null | undefined, hash: string, kind: str
 
 // ------------------------------------------------------------------ D1 errors
 
-export type DbFailure = 'lot_bounds' | 'idempotency' | 'bouquet_state' | 'doc_guard' | 'already_cancelled' | 'already_reversed_move' | 'period_closed' | 'frozen' | null;
+export type DbFailure = 'stale' | 'lot_bounds' | 'idempotency' | 'bouquet_state' | 'doc_guard' | 'already_cancelled' | 'already_reversed_move' | 'period_closed' | 'frozen' | null;
 
 export function classifyDbError(e: unknown): DbFailure {
   const m = String((e as Error)?.message ?? e);
   if (m.includes('stock_lots_bounds')) return 'lot_bounds';
+  if (m.includes('stock_guard_stale')) return 'stale';
   if (m.includes('stock_docs.idempotency_key')) return 'idempotency';
   if (m.includes('stock_docs.cancels_doc_id') || m.includes('stock_docs_cancels_uq')) return 'already_cancelled';
   if (m.includes('stock_moves.reverses_move_id') || m.includes('stock_moves_reverses_uq')) return 'already_reversed_move';
@@ -214,6 +215,19 @@ export function headerStmt(db: D1Database, h: DocHeader): D1PreparedStatement {
 
 export const postedStmt = (db: D1Database, id: string, totalValueMu: bigint, now: string) =>
   db.prepare(`UPDATE stock_docs SET status = 'posted', posted_at = ?, total_value_mu = ? WHERE id = ?`).bind(now, Number(totalValueMu), id);
+
+/**
+ * Guards for a batch that read lot balances first (audit REV-2): each aborts the whole batch via CHECK
+ * stock_guard_stale when the lot's qty_on_hand is no longer what was read. Put them FIRST in the batch.
+ */
+export function lotGuardStmts(db: D1Database, seen: ReadonlyMap<string, number>): D1PreparedStatement[] {
+  if (!seen.size) return [];
+  const ids = [...seen.keys()];
+  return [
+    ...ids.map((id) => db.prepare('INSERT INTO stock_guard (ok) SELECT COALESCE((SELECT qty_on_hand FROM stock_lots WHERE id = ?), -1e18) = ?').bind(id, seen.get(id)!)),
+    db.prepare('DELETE FROM stock_guard'),
+  ];
+}
 
 /** stock_rev + 1 (ETag of the builder catalog); upsert because a TEST_MODE wipe deletes settings. */
 export const revStmt = (db: D1Database, key: 'stock_rev' | 'stock_catalog_rev' = 'stock_rev') =>
@@ -301,7 +315,7 @@ export function mapPostingError(e: unknown): never {
   if (k === 'already_cancelled' || k === 'already_reversed_move') throw new HttpError(409, 'already_cancelled', 'Документ уже отменён');
   if (k === 'bouquet_state') throw new HttpError(409, 'bouquet_state', 'Букет уже продан, разобран или отменён');
   if (k === 'doc_guard') throw new HttpError(409, 'already_decided', 'Документ уже изменён другим действием — обновите экран');
-  if (k === 'lot_bounds') throw new HttpError(409, 'conflict', 'Остаток одновременно изменился — проверьте и повторите');
+  if (k === 'lot_bounds' || k === 'stale') throw new HttpError(409, 'conflict', 'Остаток одновременно изменился — проверьте и повторите');
   if (k === 'period_closed') throw new HttpError(409, 'period_closed', 'Период закрыт — проведите документ сегодняшней датой');
   throw e;
 }

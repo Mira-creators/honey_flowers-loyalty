@@ -45,7 +45,8 @@ export function manualAdjust(rules: LoyaltyRules, state: ClientState, input: Man
   });
   const balance = balanceOf(s) + input.amount;
   // a correction never takes the balance below zero: the client would see «−4 000 мёда» (audit UI-3)
-  if (balance < 0) throw new LoyaltyError('INSUFFICIENT_BALANCE', 'adjustment would make the balance negative', { balance: balanceOf(s) });
+  // only a debit is refused: an old negative balance can still be repaid in parts (REV-8)
+  if (balance < 0 && input.amount < 0) throw new LoyaltyError('INSUFFICIENT_BALANCE', 'adjustment would make the balance negative', { balance: balanceOf(s) });
   out.events.push({ type: 'points_adjusted', clientId: s.clientId, amount: input.amount, balance, reason: input.reason.trim() });
   return mergeOutcomes(expiry, out);
 }

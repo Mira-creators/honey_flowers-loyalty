@@ -82,6 +82,13 @@ export async function ledgerInvariants(): Promise<string[]> {
       (SELECT COALESCE(SUM(value_mu),0) FROM stock_doc_lines l JOIN stock_items i ON i.id = l.item_id WHERE l.doc_id = b.assembly_doc_id AND i.track_stock = 0) AS untracked FROM stock_bouquets b`)) {
     if (Number(r.cost_mu) !== Number(r.mv) + Number(r.untracked)) bad.push(`bouquet ${r.id}: cost ${r.cost_mu} ≠ moves ${r.mv} + untracked ${r.untracked}`);
   }
+  // disassembly returns every stem it assembled, «в минус» included (audit API-1 / REV-3); waste is a separate move
+  for (const r of await q(`SELECT b.id,
+      (SELECT COALESCE(-SUM(m.qty), 0) FROM stock_moves m WHERE m.doc_id = b.assembly_doc_id AND m.reverses_move_id IS NULL) AS aq,
+      (SELECT COALESCE(SUM(m.qty), 0) FROM stock_moves m WHERE m.doc_id = b.closed_doc_id AND m.reason = 'disassembly_return') AS rq
+      FROM stock_bouquets b WHERE b.status = 'disassembled'`)) {
+    if (Number(r.rq) !== Number(r.aq)) bad.push(`disassembly ${r.id}: returned ${r.rq} ≠ assembled ${r.aq}`);
+  }
   const [posting] = await q(`SELECT COUNT(*) AS n FROM stock_docs WHERE status = 'posting'`);
   if (Number(posting!.n)) bad.push(`${posting!.n} docs stuck in posting`);
   return bad;

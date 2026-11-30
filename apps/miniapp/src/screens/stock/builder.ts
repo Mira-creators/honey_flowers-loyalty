@@ -103,6 +103,9 @@ function remember(label: string) {
  */
 function freshKey() { ST.builder.idem = newIdempotencyKey(); }
 
+/** The current price was typed by hand (a template price is not): only that survives «Отменить» (REV-10). */
+let priceByHand = false;
+
 function setQty(id: string, q: number) {
   const b = ST.builder;
   const v = Math.max(0, Math.min(10_000, Math.floor(q)));
@@ -118,6 +121,7 @@ actions.stClear = () => {
   const b = ST.builder;
   const undo = pushUndo(b.undo, snapshotOf(b), 'очистка');
   Object.assign(b, { qty: {}, planned: null, templateId: null, price: '', priceEdited: false, short: null, undo });
+  priceByHand = false;
   freshKey();
   render();
 };
@@ -127,7 +131,7 @@ actions.stUndo = () => {
   if (!entry) return;
   tg.haptic('light');
   // a price typed by hand after this step is kept: undo is about the composition, not the florist's price
-  const keepPrice = b.priceEdited && b.price !== entry.snap.price ? { price: b.price, priceEdited: true } : {};
+  const keepPrice = priceByHand && b.priceEdited && b.price !== entry.snap.price ? { price: b.price, priceEdited: true } : {};
   Object.assign(b, snapshotOf(entry.snap), keepPrice, { undo: stack, short: null });
   freshKey();
   toast(`Отменено: ${entry.label}`, 'info');
@@ -161,6 +165,7 @@ inputs.stPrice = (el) => {
   if (v !== ST.builder.price) freshKey();
   ST.builder.price = v;
   ST.builder.priceEdited = ST.builder.price !== '';
+  priceByHand = ST.builder.priceEdited;
   // update only the margin text: re-rendering would steal the focus on every key
   const c = builderCost();
   const small = el.parentElement?.querySelector('small');
@@ -175,6 +180,7 @@ actions.stTpl = (el) => {
   b.planned = { ...b.qty };
   b.templateId = t.id;
   // a template without a price must not keep the previous price; with fixed pricing the field is not used (CODE-5/16)
+  priceByHand = false;
   if (t.price && ST.catalog?.config.pricing.priceMode !== 'fixed') { b.price = String(t.price); b.priceEdited = true; }
   else { b.price = ''; b.priceEdited = false; }
   tg.haptic('select');
@@ -209,7 +215,7 @@ actions.stSaveTpl = () => {
   const lines = Object.entries(b.qty).filter(([, q]) => q > 0).map(([itemId, qty]) => ({ itemId, qty }));
   const c = builderCost();
   // the price is frozen into the template only when typed by hand; the suggested one follows purchase prices (CODE-21)
-  saveTemplateSheet(lines, b.priceEdited && +b.price > 0 ? +b.price : c?.price ?? null, templateName(lines), b.priceEdited && +b.price > 0);
+  saveTemplateSheet(lines, b.priceEdited && +b.price > 0 ? +b.price : c?.price ?? null, templateName(lines), priceByHand && +b.price > 0);
 };
 
 async function doAssemble(allowShort = false, comment = '') {

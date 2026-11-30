@@ -167,8 +167,11 @@ actions.addStaff = async () => {
     catch (e) { toast((e as ApiErr).message, 'error'); }
   };
   // not a phone → a Telegram ID: a typo gives the role to a stranger, so ask first (audit UI-12)
-  const looksPhone = v.trim().startsWith('+') || digits.length === 9 || (digits.length === 12 && digits.startsWith('998'));
-  if (looksPhone) return add();
+  // the same rule as the server (classifyPhoneOrId, REV-15): an explicit «id:…», a phone, or an ambiguous 9 digits
+  const t = v.trim();
+  const explicitId = /^(?:id|tg):\s*\d+$/i.test(t);
+  const looksPhone = t.startsWith('+') || /[\s()-]/.test(t) || /^998\d{9}$/.test(digits);
+  if (explicitId || looksPhone || /^\d{9}$/.test(t)) return add(); // ambiguous 9 digits → the server explains
   const sh = sheet(`<h4>Добавить по Telegram ID ${esc(digits)}?</h4><p>Это не похоже на номер телефона. Если ID набран с ошибкой, роль получит чужой человек. Надёжнее добавить по номеру телефона сотрудника (+998 …).</p><div class="row2"><button class="b" id="stfNo" style="justify-content:center">Исправить</button><button class="b acc" id="stfYes">Да, это его ID</button></div>`);
   (sh.querySelector('#stfNo') as HTMLButtonElement).onclick = () => closeLayer();
   (sh.querySelector('#stfYes') as HTMLButtonElement).onclick = () => { closeLayer(); void add(); };

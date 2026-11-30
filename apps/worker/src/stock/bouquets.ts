@@ -8,7 +8,7 @@
  */
 import type { AssembleRequest, AssembleResultDTO, BouquetDTO, DisassembleResultDTO, StockShortDetails } from '@honey/contracts';
 import {
-  bouquetCost, daysBetween, muToUzs, pickLots, planDisassembly, shares, shortBlocks, suggestPrice, tashkentDay,
+  bouquetCost, daysBetween, muToUzs, pickLots, planDisassembly, DisassemblyStale, shares, shortBlocks, suggestPrice, tashkentDay,
   type CostLine, type PickLot, type StockConfig, type StockKind, type TakenLot,
 } from '@honey/stock';
 import { z } from 'zod';
@@ -16,7 +16,7 @@ import type { Caller } from '../auth.js';
 import type { AppContext } from '../context.js';
 import { HttpError } from '../lib/errors.js';
 import {
-  actorOf, backoff, classifyDbError, deficitLotsStmt, docByKeyStmt, headerStmt, idemKey, mapPostingError, movesStmt, num, numOrNull, payloadHash,
+  actorOf, backoff, classifyDbError, deficitLotsStmt, docByKeyStmt, headerStmt, idemKey, lotGuardStmts, mapPostingError, movesStmt, num, numOrNull, payloadHash,
   postedStmt, replayOf, requireStock, revStmt, strOrNull, stornoStatements, todayOf, totalValue, type DocRow, type MoveIn, type Row,
 } from './core.js';
 
@@ -280,11 +280,13 @@ export async function disassemble(app: AppContext, caller: Caller, id: string, b
   }
   // «в минус» stems go back too (audit API-1): the open shortage of the deficit lot, then the receipt lots that settled it
   const deficits = [...merged.values()].filter((l) => l.deficit);
+  /** lot → qty_on_hand as read; the posting batch aborts if any of them changed meanwhile (audit REV-2) */
+  const seen = new Map<string, number>();
   if (deficits.length) {
     const rows = await db.batch<Row>(deficits.flatMap((d) => [
       db.prepare('SELECT qty_on_hand FROM stock_lots WHERE id = ?').bind(d.id),
       db.prepare(
-        `SELECT DISTINCT t.id, t.qty_received - t.qty_on_hand AS room, t.unit_cost_mu, t.priority, t.expires_on, t.received_at
+        `SELECT DISTINCT t.id, t.qty_received - t.qty_on_hand AS room, t.qty_on_hand, t.unit_cost_mu, t.priority, t.expires_on, t.received_at
            FROM stock_moves d JOIN stock_moves r ON r.doc_id = d.doc_id AND r.line_no = d.line_no AND r.reason = 'deficit_settle' AND r.qty < 0
            JOIN stock_lots t ON t.id = r.lot_id
           WHERE d.lot_id = ? AND d.reason = 'deficit_settle' AND d.qty > 0 AND d.reverses_move_id IS NULL
@@ -294,14 +296,23 @@ export async function disassemble(app: AppContext, caller: Caller, id: string, b
       ).bind(d.id),
     ]));
     deficits.forEach((d, k) => {
-      d.deficitOpen = Math.max(0, -num(rows[2 * k]!.results[0]?.qty_on_hand));
+      const onHand = num(rows[2 * k]!.results[0]?.qty_on_hand);
+      seen.set(d.id, onHand);
+      d.deficitOpen = Math.max(0, -onHand);
+      for (const r of rows[2 * k + 1]!.results) seen.set(String(r.id), num(r.qty_on_hand));
       d.refill = rows[2 * k + 1]!.results.map((r) => ({
         id: String(r.id), itemId: d.itemId, qty: 0, room: num(r.room), unitCostMu: num(r.unit_cost_mu), priority: num(r.priority),
         expiresOn: strOrNull(r.expires_on), receivedAt: String(r.received_at),
       }));
     });
   }
-  const plan = planDisassembly([...merged.values()], new Map(req.good.map((g) => [g.itemId, g.qty])));
+  let plan: ReturnType<typeof planDisassembly>;
+  try {
+    plan = planDisassembly([...merged.values()], new Map(req.good.map((g) => [g.itemId, g.qty])));
+  } catch (e) {
+    if (e instanceof DisassemblyStale) throw new HttpError(409, 'conflict', 'Остаток одновременно изменился — проверьте и повторите');
+    throw e;
+  }
   const now = opts.nowIso ?? app.now().toISOString();
   const docDate = tashkentDay(now);
   const docId = crypto.randomUUID();
@@ -309,6 +320,8 @@ export async function disassemble(app: AppContext, caller: Caller, id: string, b
   const moves: MoveIn[] = plan.moves.map((m) => ({ l: lineOf.get(m.itemId)!, i: m.itemId, o: m.lotId, q: m.qty, v: m.qty * m.unitCostMu, r: m.reason, b: id }));
   const stmts: D1PreparedStatement[] = [
     headerStmt(db, { id: docId, kind: 'disassembly', docDate, key: req.idempotencyKey, hash, actor, now, demo: opts.demo }),
+    // after the header: a replay must hit the idempotency key, not a stale guard
+    ...lotGuardStmts(db, seen),
     // guard: status transition (a sold / already disassembled bouquet aborts the batch here)
     db.prepare(`UPDATE stock_bouquets SET status = 'disassembled', closed_doc_id = ?, closed_at = ? WHERE id = ?`).bind(docId, now, id),
     ...(moves.length ? [movesStmt(db, docId, docDate, actor.id, now, moves)] : []),

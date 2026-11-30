@@ -374,10 +374,12 @@ export async function cancelReceipt(app: AppContext, caller: Caller, docId: stri
   // bouquets' cost history points to it (audit API-9)
   const touched = await db
     .prepare(`SELECT l.id, i.name FROM stock_lots l JOIN stock_items i ON i.id = l.item_id WHERE l.receipt_doc_id = ?1
-               AND EXISTS (SELECT 1 FROM stock_moves m WHERE m.lot_id = l.id AND m.doc_id <> ?1 AND m.reason <> 'deficit_settle') LIMIT 1`)
+               AND EXISTS (SELECT 1 FROM stock_moves m WHERE m.lot_id = l.id AND m.doc_id <> ?1 AND m.reason <> 'deficit_settle'
+                           -- a move cancelled by its storno (rejected write-off, cancelled assembly) does not count (REV-4)
+                           AND m.reverses_move_id IS NULL AND NOT EXISTS (SELECT 1 FROM stock_moves s WHERE s.reverses_move_id = m.id)) LIMIT 1`)
     .bind(docId).all<Row>();
   if (touched.results.length) {
-    throw new HttpError(409, 'lot_used', `Из партии «${String(touched.results[0]!.name)}» уже собирали букеты — отменить приход нельзя. Оформите списание остатка или исправьте инвентаризацией`);
+    throw new HttpError(409, 'lot_used', `Из партии «${String(touched.results[0]!.name)}» уже брали стебли (букеты или списания) — отменить приход нельзя. Оформите списание остатка или исправьте инвентаризацией`);
   }
   const actor = actorOf(caller);
   const now = app.now().toISOString();

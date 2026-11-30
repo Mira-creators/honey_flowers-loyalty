@@ -43,6 +43,11 @@ export interface DisassemblyMove {
  *  - the part a receipt has already settled — into the receipt lots that settled it (up to their room).
  * Waste is taken from the real lots first (oldest first), then from what would go back to the deficit lot.
  */
+/** The lots changed after they were read: not enough room to put «в минус» stems back. Retry with a fresh read. */
+export class DisassemblyStale extends Error {
+  constructor(readonly itemId: string, readonly unplaced: number) { super(`disassembly: ${unplaced} stems of ${itemId} have nowhere to go`); }
+}
+
 export function planDisassembly(taken: readonly TakenLot[], good: ReadonlyMap<string, number>): { moves: DisassemblyMove[]; waste: Map<string, number> } {
   const returns: DisassemblyMove[] = [];
   const wastes: DisassemblyMove[] = [];
@@ -66,6 +71,8 @@ export function planDisassembly(taken: readonly TakenLot[], good: ReadonlyMap<st
         add(r, q);
         rest -= q;
       }
+      // never lose stems silently (audit REV-12): the caller read a state that has changed — it retries
+      if (rest > 0) throw new DisassemblyStale(itemId, rest);
     }
     const realList = [...real.values()].sort((a, z) => compareLots(a.lot, z.lot));
     const total = realList.reduce((a, x) => a + x.qty, 0) + toDeficit.reduce((a, x) => a + x.qty, 0);
@@ -79,11 +86,13 @@ export function planDisassembly(taken: readonly TakenLot[], good: ReadonlyMap<st
       wastes.push({ lotId: x.lot.id, itemId, qty: -w, unitCostMu: x.lot.unitCostMu, reason: 'disassembly_waste' });
       waste -= w;
     }
-    // stems written off out of the «в минус» part simply do not reduce the shortage
+    // «в минус» stems go back into the deficit lot in full; the ones marked unusable are then written off from it,
+    // so the waste is recorded and valued like any other (audit REV-1) and the shortage stays as it really is
     for (const d of toDeficit) {
+      returns.push({ lotId: d.lot.id, itemId, qty: d.qty, unitCostMu: d.lot.unitCostMu, reason: 'disassembly_return' });
       const w = Math.min(waste, d.qty);
+      if (w > 0) wastes.push({ lotId: d.lot.id, itemId, qty: -w, unitCostMu: d.lot.unitCostMu, reason: 'disassembly_waste' });
       waste -= w;
-      if (d.qty - w > 0) returns.push({ lotId: d.lot.id, itemId, qty: d.qty - w, unitCostMu: d.lot.unitCostMu, reason: 'disassembly_return' });
     }
   }
   return { moves: [...returns, ...wastes], waste: wasteByItem };

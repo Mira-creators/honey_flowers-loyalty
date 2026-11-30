@@ -213,14 +213,15 @@ export async function updateItem(app: AppContext, actor: Actor, id: string, inpu
 
 export async function getItem(app: AppContext, id: string): Promise<StockItemDTO | null> {
   const db = app.repo.db;
-  const [it, lots] = await db.batch<Row>([
+  const [it, lots, avail] = await db.batch<Row>([
     db.prepare(`SELECT ${ITEM_COLUMNS} FROM stock_items i LEFT JOIN stock_item_balances b ON b.item_id = i.id WHERE i.id = ?`).bind(id),
     db.prepare(`SELECT id, qty_on_hand, unit_cost_mu, sell_by, received_at FROM stock_lots WHERE item_id = ? AND qty_on_hand > 0 ORDER BY priority DESC, expires_on, received_at, id LIMIT ?`).bind(id, LADDER_LOTS),
+    db.prepare(`SELECT COALESCE(SUM(qty_on_hand), 0) AS a FROM stock_lots WHERE item_id = ? AND qty_on_hand > 0`).bind(id),
   ]);
   const r = it!.results[0];
   if (!r) return null;
   const today = todayOf(app);
-  return itemDTO(r, lots!.results.map((l) => ({ lotId: String(l.id), qty: num(l.qty_on_hand), unitCostMu: num(l.unit_cost_mu), freshness: freshnessOf(strOrNull(l.sell_by), num(r.warn_days), today), receivedOn: String(l.received_at).slice(0, 10) })));
+  return itemDTO(r, lots!.results.map((l) => ({ lotId: String(l.id), qty: num(l.qty_on_hand), unitCostMu: num(l.unit_cost_mu), freshness: freshnessOf(strOrNull(l.sell_by), num(r.warn_days), today), receivedOn: String(l.received_at).slice(0, 10) })), 0, num(avail!.results[0]?.a)); // same «available» as the catalog (REV-13)
 }
 
 export function auditStmt(app: AppContext, actor: Actor, action: string, entity: string, entityId: string | null, details: unknown): D1PreparedStatement {

@@ -236,3 +236,52 @@ describe('blind API audit 27.11', () => {
     expect((await adjust(me.client!.id, 99_999, idem, 'Другая причина')).status).toBe(409);
   });
 });
+
+// ---------------------------------------------------------------- independent review of the fixes (REV-*)
+
+describe('review 30.11', () => {
+  it('REV-1: unusable «в минус» stems are written off and valued, not dropped', async () => {
+    await receive([{ sku: 'LR40', qty: 2, price: 6_000 }]);
+    const b = (await json<AssembleResultDTO>(await bouquet([{ sku: 'LR40', qty: 5 }], { allowShort: true, shortComment: 'приход позже' }))).bouquet;
+    const id = (await item('LR40')).id;
+    const d = await call(`/api/stock/bouquets/${b.id}/disassemble`, { user: FLORIST, body: { idempotencyKey: k('dis'), good: [{ itemId: id, qty: 0 }] } });
+    expect(d.status).toBe(201);
+    const r = await json<{ wasted: number }>(d);
+    expect(r.wasted).toBe(5);
+    const w = await testEnv.DB.prepare(`SELECT -SUM(qty) AS q FROM stock_moves WHERE reason = 'disassembly_waste'`).first<{ q: number }>();
+    expect(w!.q).toBe(5);
+    expect((await item('LR40')).qty).toBe(-3); // the shortage is still there: 3 stems were never received
+    expect(await ledgerInvariants()).toEqual([]);
+  });
+
+  it('REV-2: a batch that read stale lot balances is refused (guard), nothing is written', async () => {
+    const { lotGuardStmts, classifyDbError } = await import('../src/stock/core.js');
+    await receive([{ sku: 'TLR', qty: 10, price: 7_000 }]);
+    const lot = await testEnv.DB.prepare(`SELECT l.id FROM stock_lots l JOIN stock_items i ON i.id = l.item_id WHERE i.sku = 'TLR'`).first<{ id: string }>();
+    const ok = lotGuardStmts(testEnv.DB, new Map([[lot!.id, 10]]));
+    await testEnv.DB.batch(ok);
+    const stale = lotGuardStmts(testEnv.DB, new Map([[lot!.id, 9]]));
+    let err: unknown = null;
+    try { await testEnv.DB.batch([...stale, testEnv.DB.prepare(`UPDATE stock_items SET name = 'X' WHERE sku = 'TLR'`)]); } catch (e) { err = e; }
+    expect(classifyDbError(err)).toBe('stale');
+    expect((await item('TLR')).name).not.toBe('X');
+    expect((await testEnv.DB.prepare('SELECT COUNT(*) AS n FROM stock_guard').first<{ n: number }>())!.n).toBe(0);
+  });
+
+  it('REV-5: two write-offs sent at once do not both slip under the daily threshold', async () => {
+    await receive([{ sku: 'TLR', qty: 100, price: 7_000 }]);
+    const id = (await catalog()).items.find((i) => i.sku === 'TLR')!.id;
+    const wo = () => json<WriteoffResultDTO>(call('/api/stock/writeoffs', { user: FLORIST, body: { idempotencyKey: k('wo'), lines: [{ itemId: id, qty: 20, reason: 'wilt' }] } }));
+    const [a, b] = await Promise.all([wo(), wo()]); // 140 000 each, 280 000 together
+    expect([a.approval, b.approval].sort()).toEqual(['none', 'pending']);
+  });
+
+  it('REV-13: GET item reports the same «available» as the catalog', async () => {
+    await receive([{ sku: 'LR40', qty: 2, price: 6_000 }]);
+    expect((await bouquet([{ sku: 'LR40', qty: 5 }], { allowShort: true, shortComment: 'приход позже' })).status).toBe(201);
+    await receive([{ sku: 'LR40', qty: 10, price: 6_000 }]);
+    const fromCatalog = (await catalog()).items.find((i) => i.sku === 'LR40')!;
+    const one = await json<{ available: number }>(call(`/api/stock/items/${fromCatalog.id}`, { user: FLORIST }));
+    expect(one.available).toBe(fromCatalog.available);
+  });
+});
