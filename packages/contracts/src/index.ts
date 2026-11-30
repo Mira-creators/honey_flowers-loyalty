@@ -128,6 +128,8 @@ export interface LegalDTO {
   summary: string[];            // 3–4 bullets «Как работает Медовая карта», generated from the active rules
   rules: LegalDocDTO;
   consent: LegalDocDTO;
+  /** UI-16: Uzbek (Latin) draft translation — the client shows it when the language is uz. */
+  uz?: { summary: string[]; rules: LegalDocDTO; consent: LegalDocDTO };
 }
 /** POST /api/me/consent { version } → MeDTO. Before registration it is kept for this Telegram user. */
 export interface ConsentRequest { version: string }

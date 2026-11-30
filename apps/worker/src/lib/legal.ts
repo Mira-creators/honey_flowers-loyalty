@@ -63,7 +63,7 @@ export function summaryBullets(rules: LoyaltyRules, lang: 'ru' | 'uz' = 'ru'): s
     return [
       `🍯 Har bir xariddan asal (keshbek): ${tiers.map((t) => `${t.cashbackPct}%`).join(' → ')}, 1 asal = 1 so‘m.`,
       rules.levels.criterion === 'count'
-        ? `👑 Daraja ${rules.levels.windowDays ?? 90} kun ichidagi xaridlar soniga bog‘liq (${tiers.slice(1).map((t) => `${t.threshold} — ${t.title}`).join(', ')}); kuniga bitta xarid hisoblanadi.`
+        ? `👑 Daraja ${rules.levels.windowDays ?? 90} kun ichidagi xaridlar soniga bog‘liq (${tiers.slice(1).map((t) => `${t.threshold} — ${tierUz(t)}`).join(', ')}); kuniga bitta xarid hisoblanadi.`
         : `👑 Daraja xaridlar summasiga bog‘liq.`,
       `🐝 Kataklar: har bir xarid — bitta qadam; ${rules.honeycomb.rewards.map((r) => r.cell).join(', ')}-kataklarda sovg‘alar.`,
       `💳 Buyurtmaning ${rules.maxRedeemPct}% gacha qismini asal bilan to‘lash mumkin; asal ${rules.expiry.expiryDays} kun xarid bo‘lmasa kuyadi.` +
@@ -163,8 +163,107 @@ function consentDoc(): LegalDocDTO {
   };
 }
 
+// ------------------------------------------------------------------ UI-16: Uzbek (Latin) — DRAFT translation
+/** Shown first in both Uzbek documents until a lawyer and a native speaker check them. */
+const UZ_DRAFT_NOTE = '⚠️ Qoralama tarjima: yurist va o‘zbek tili sohibi tekshirishi kerak. Rus tilidagi matn ustuvor.';
+const uzDays = (n: number) => `${n} kun`;
+/** Default level names in Uzbek (as in the app); a name the owner typed herself stays as typed. */
+const LEVEL_UZ: Record<string, string> = { bee: 'Asalari', queen: 'Ari malikasi', gold: 'Oltin asal', honey: 'Asalli' };
+const DEFAULT_TITLES: Record<string, string> = { bee: 'Пчёлка', queen: 'Королева улья', gold: 'Золотой мёд', honey: 'Медовая' };
+const tierUz = (t: { id: string; title: string }) => (DEFAULT_TITLES[t.id] === t.title ? LEVEL_UZ[t.id]! : t.title);
+const cellGiftsUz = (rules: LoyaltyRules) => rules.honeycomb.rewards.map((r) => `${r.cell}-katak — ${giftTitleUz(r.type, r.value)}`).join(', ');
+function giftTitleUz(type: string, value?: number): string {
+  return type === 'free_card' ? 'otkritka' : type === 'free_delivery' ? 'bepul yetkazib berish' : type === 'discount_pct' ? `${value ?? ''}% chegirma` : 'sovg‘a';
+}
+
+function rulesDocUz(rules: LoyaltyRules): LegalDocDTO {
+  const br = rules.birthdayReward;
+  const bday = br.enabled && br.type === 'discount_pct';
+  const lv = rules.levels;
+  const levelRule = lv.criterion === 'count'
+    ? `Daraja ${lv.windowDays ? uzDays(lv.windowDays) : 'davr'} ichidagi xaridlar soniga qarab belgilanadi${lv.oncePerDay ? ' (kuniga bitta xarid hisoblanadi)' : ''}: ${lv.tiers.map((t) => `«${tierUz(t)}» — ${t.threshold} ta xariddan, ${t.cashbackPct}%`).join('; ')}.` +
+      (lv.mode === 'sticky' && lv.resetAfterDays ? ` Daraja saqlanadi, agar ${uzDays(lv.resetAfterDays)} ichida kamida bitta xarid bo‘lsa; aks holda birinchi darajaga qaytadi.` : '')
+    : `Daraja xaridlar summasiga qarab belgilanadi: ${lv.tiers.map((t) => `«${tierUz(t)}» — ${fmt(t.threshold)} so‘mdan, ${t.cashbackPct}%`).join('; ')}.`;
+  return {
+    id: 'rules',
+    title: '«Asal kartasi» sodiqlik dasturi qoidalari',
+    paragraphs: [
+      UZ_DRAFT_NOTE,
+      `Tahrir ${CONSENT_VERSION}. [kuchga kirish sanasi]dan amal qiladi.`,
+      '## 1. Dasturni kim o‘tkazadi',
+      'Honey Flowers gul do‘konining «Asal kartasi» sodiqlik dasturini yakka tartibdagi tadbirkor [YaTT F.I.Sh.], STIR [STIR], manzil: [manzil], telefon: [telefon] (bundan keyin — «Do‘kon») o‘tkazadi.',
+      'Dasturda ishtirok etib, siz ushbu qoidalarni qabul qilasiz. Ishtirok bepul va ixtiyoriy.',
+      '## 2. Qanday qilib ishtirokchi bo‘lish mumkin',
+      'Telegram akkaunti bo‘lgan [yosh, masalan 16] yoshdan katta har qanday shaxs ishtirokchi bo‘lishi mumkin. Ro‘yxatdan o‘tish uchun Do‘kon botini ochish, ushbu qoidalar va shaxsiy ma’lumotlarni qayta ishlashga rozilikni qabul qilish hamda telefon raqamini yuborish kerak.',
+      'Bitta telefon raqamiga bitta karta to‘g‘ri keladi. Agar ro‘yxatdan o‘tishdan oldin raqamingizga xarid yozilgan bo‘lsa, ro‘yxatdan o‘tgach, barcha yozuvlari bilan karta sizniki bo‘ladi.' +
+        (rules.redeemBeforeClaim ? '' : ' Bunday kartadagi asal siz botga kirguningizcha faqat to‘planadi.'),
+      '## 3. Asal',
+      `• Har bir to‘langan xarid uchun ballar — «asal» ko‘rinishida keshbek beriladi. 1 asal = 1 so‘m. Foiz darajaga bog‘liq: ${lv.tiers.map((t) => `${tierUz(t)} — ${t.cashbackPct}%`).join(', ')}.`,
+      `• Asal buyurtmaning pul bilan to‘langan qismiga beriladi${rules.cashbackCategories.delivery ? '' : ', yetkazib berish narxidan tashqari'}.`,
+      `• Buyurtma narxining ${rules.maxRedeemPct}% gacha qismini asal bilan to‘lash mumkin.${rules.allowDiscountWithPoints ? '' : ' Asal chegirma (katak yoki tug‘ilgan kun uchun) bilan bitta buyurtmada ishlatilmaydi.'}`,
+      rules.welcomeBonus > 0 ? `• Ro‘yxatdan o‘tgandan so‘ng ${fmt(rules.welcomeBonus)} asal xush kelibsiz bonusi beriladi; uni darhol, buyurtmaning ${rules.maxRedeemPct}% doirasida sarflash mumkin.` : '• Xush kelibsiz bonusi nazarda tutilmagan.',
+      `• Agar ${uzDays(rules.expiry.expiryDays)} davomida xarid bo‘lmasa, kartadagi barcha asal kuyadi. Har bir xarid muddatni uzaytiradi. Biz bu haqda ${rules.expiry.expiryWarnDays.map(uzDays).join(', ')} oldin eslatamiz.`,
+      '• Asal pulga almashtirilmaydi va boshqa shaxsga berilmaydi.',
+      '## 4. Darajalar',
+      `• ${levelRule}`,
+      '## 5. Asal kataklari va sovg‘alar',
+      `• Har bir xarid${rules.honeycomb.minPurchaseForCell > 0 ? ` (${fmt(rules.honeycomb.minPurchaseForCell)} so‘mdan)` : ''} asalarini keyingi katakka o‘tkazadi, kuniga ${rules.honeycomb.maxCellsPerDay} katakdan ko‘p emas.`,
+      `• Kataklardagi sovg‘alar: ${cellGiftsUz(rules)}. Oxirgi katakdan keyin xuddi shu sovg‘alar bilan yangi karta boshlanadi.`,
+      '• Sovg‘a keyingi buyurtmalardan birida ishlatiladi; bitta buyurtmada — bitta sovg‘a.',
+      ...(bday
+        ? [
+            '## 6. Tug‘ilgan kun',
+            `• Agar tug‘ilgan sanangizni ko‘rsatgan bo‘lsangiz, tug‘ilgan kundan ${uzDays(br.daysBefore)} oldin «−${br.value}%» sovg‘asi paydo bo‘ladi va tug‘ilgan kundan keyin ${uzDays(br.daysAfter)} amal qiladi, yiliga bir marta.`,
+            '• Tug‘ilgan sanani bir marta ko‘rsatish mumkin; uni faqat Do‘kon sizning iltimosingiz bilan o‘zgartira oladi.',
+            '• Tug‘ilgan kun chegirmasi katak chegirmasi bilan qo‘shilmaydi va asal bilan to‘lov bilan birga ishlatilmaydi.',
+          ]
+        : []),
+      '## 7. Bekor qilish va qaytarish',
+      `• Agar xarid xato yozilgan bo‘lsa, Do‘kon uni ${rules.reversalWindowHours} soat ichida bekor qilishi mumkin. Tovar qaytarilganda u uchun berilgan asal va sovg‘alar bekor qilinadi.`,
+      '## 8. Dasturni o‘zgartirish va tugatish',
+      '• Do‘kon qoidalarni ishtirokchilarni botda kamida [muddat, masalan 14 kun] oldin ogohlantirib o‘zgartirishi mumkin. Yangi qoidalar keyingi xaridlar uchun amal qiladi.',
+      '• Do‘kon dasturni [muddat] oldin ogohlantirib tugatishi mumkin; to‘plangan asalni tugash sanasigacha ishlatish mumkin.',
+      '## 9. Aloqa',
+      'Dastur bo‘yicha savollar: [do‘kon telefoni / Telegram], do‘kon manzili: [manzil].',
+    ],
+  };
+}
+
+function consentDocUz(): LegalDocDTO {
+  return {
+    id: 'consent',
+    title: 'Shaxsiy ma’lumotlarni qayta ishlashga rozilik',
+    paragraphs: [
+      UZ_DRAFT_NOTE,
+      `Tahrir ${CONSENT_VERSION}.`,
+      'Men, «Asal kartasi» sodiqlik dasturi ishtirokchisi, O‘zbekiston Respublikasining «Shaxsga doir ma’lumotlar to‘g‘risida»gi Qonuniga (O‘RQ-547) muvofiq yakka tartibdagi tadbirkor [YaTT F.I.Sh.], STIR [STIR], manzil: [manzil] (bundan keyin — «Operator») ga shaxsiy ma’lumotlarimni quyidagi shartlarda qayta ishlashga rozilik beraman.',
+      '## 1. Qanday ma’lumotlar',
+      '• Telegram akkauntidagi ism va identifikator;',
+      '• telefon raqami;',
+      '• tug‘ilgan sana — agar uni o‘zim ko‘rsatsam;',
+      '• Honey Flowers do‘konidagi xaridlar tarixi: sana, summa, berilgan va sarflangan asal, sovg‘alar.',
+      '## 2. Nima uchun',
+      '• sodiqlik dasturi kartamni yuritish: asal berish va sarflash, darajalar, sovg‘alar;',
+      '• Telegramdagi xizmat xabarlari: yozuvlar, sovg‘alar, asal tez orada kuyishi va daraja tushishi haqida;',
+      '• Do‘konning hisobi va statistikasi — shaxsni aniqlab bo‘lmaydigan ko‘rinishda.',
+      'Reklama xabarlari — faqat alohida rozilik bilan [kerak bo‘lsa, band qo‘shiladi].',
+      '## 3. Operator ma’lumotlar bilan nima qiladi',
+      'Yig‘ish, yozib olish, saqlash, aniqlashtirish, foydalanish, shaxssizlashtirish, bloklash va o‘chirish. Ma’lumotlar uchinchi shaxslarga berilmaydi, [hosting provayderi / kerak bo‘lsa, xizmatlar] bundan mustasno, va sotilmaydi.',
+      '## 4. Qayerda va qancha saqlanadi',
+      'Ma’lumotlar [ma’lumotlar bazasi joylashgan joy — O‘zbekiston fuqarolari ma’lumotlarini saqlash talablarini hisobga olib yurist bilan aniqlashtirish] da dasturda ishtirok etish davomida va undan chiqqandan keyin [muddat] davomida saqlanadi.',
+      '## 5. Rozilikni qanday qaytarib olish mumkin',
+      'Men Operatorga yozib rozilikni qaytarib olishim mumkin: [murojaat uchun aloqa]. Qaytarib olingandan so‘ng karta yopiladi, ma’lumotlar esa [muddat] ichida o‘chiriladi, qonun saqlashni talab qiladigan hollar bundan mustasno.',
+      '## 6. Amal qilish muddati',
+      'Rozilik «Qabul qilaman» tugmasi bosilgan paytdan boshlab qaytarib olinguncha amal qiladi.',
+    ],
+  };
+}
+
 export function legalDTO(rules: LoyaltyRules): LegalDTO {
-  return { version: CONSENT_VERSION, draft: LEGAL_IS_DRAFT, summary: summaryBullets(rules), rules: rulesDoc(rules), consent: consentDoc() };
+  return {
+    version: CONSENT_VERSION, draft: LEGAL_IS_DRAFT, summary: summaryBullets(rules), rules: rulesDoc(rules), consent: consentDoc(),
+    uz: { summary: summaryBullets(rules, 'uz'), rules: rulesDocUz(rules), consent: consentDocUz() },
+  };
 }
 
 /**

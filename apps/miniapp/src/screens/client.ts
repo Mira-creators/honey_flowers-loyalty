@@ -10,7 +10,7 @@ import { IC } from '../ui/icons';
 import { combSVG, fly, beeAt, dropToBalance, countUp, giftSvg } from '../ui/comb';
 import { qrSvg } from '../ui/qr';
 import { mascotG, mascotSvg } from '../ui/mascot';
-import { consentBlock, giveConsent, logoImg } from './legal';
+import { consentBlock, giveConsent, logoImg, legalIn } from './legal';
 import { fmtDay } from '../ui/dates';
 import { pageHead, emptyState, card, note, sheetHead, btn } from '../ui/kit';
 import { sheet } from '../ui/dom';
@@ -182,7 +182,7 @@ actions.skipBirthday = () => { S.bdayDismissed = true; app.render(); };
 actions.howSheet = async () => {
   if (!S.legal) { try { S.legal = await api.legal(); } catch { /* the sheet says «loading»; links still work */ } }
   const t = L(), l = S.legal;
-  const body = l ? `<ul class="how">${l.summary.map(b => `<li>${esc(b)}</li>`).join('')}</ul>` : `<p class="mut">${t.loading}</p>`;
+  const body = l ? `<ul class="how">${legalIn(l, S.lang).summary.map(b => `<li>${esc(b)}</li>`).join('')}</ul>` : `<p class="mut">${t.loading}</p>`;
   const sh = sheet(`${sheetHead(t.how, { closeLabel: t.close })}${body}
     <div class="legal-links"><button class="link" data-act="openLegal" data-page="rules">📄 ${t.rulesLink}</button><button class="link" data-act="openLegal" data-page="consent">🔒 ${t.consentLink}</button></div>
     ${l?.draft ? note(t.draft, 'warn') : ''}`);
