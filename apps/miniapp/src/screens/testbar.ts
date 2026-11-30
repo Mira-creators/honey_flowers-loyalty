@@ -10,7 +10,46 @@ import { loadRecent } from './staff';
 import { ST } from './stock';
 import { openKitShowcase } from './kitShowcase';
 
-export const testButton = () => S.me?.testMode ? `<button class="test-fab" data-act="openTest" aria-label="Панель тестирования">🧪 Тест</button>` : '';
+// HF-002: the test button is a small round 🧪 at the left edge above the tabs, not over the header.
+// It can be dragged up or down (the place is remembered), so it never sits on what is being shown.
+const FAB_KEY = 'honey.testFabY';
+let fabY: number | null = (() => { try { const v = Number(localStorage.getItem(FAB_KEY)); return Number.isFinite(v) && v > 0 ? v : null; } catch { return null; } })();
+export const testButton = () => S.me?.testMode
+  ? `<button class="test-fab" data-act="openTest" aria-label="Панель тестирования (можно перетащить)" title="Панель тестирования — можно перетащить"${fabY !== null ? ` style="top:${Math.round(fabY)}px;bottom:auto"` : ''}>🧪</button>`
+  : '';
+
+let drag: { id: number; startY: number; top: number; moved: boolean } | null = null;
+let swallowClick = false;
+if (typeof document !== 'undefined') {
+  document.addEventListener('pointerdown', e => {
+    const b = (e.target as Element | null)?.closest?.('.test-fab') as HTMLElement | null;
+    if (!b) return;
+    drag = { id: e.pointerId, startY: e.clientY, top: b.getBoundingClientRect().top, moved: false };
+  });
+  document.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dy = e.clientY - drag.startY;
+    if (!drag.moved && Math.abs(dy) < 8) return;
+    drag.moved = true;
+    const b = document.querySelector<HTMLElement>('.test-fab'); if (!b) return;
+    const max = innerHeight - b.offsetHeight - 8;
+    fabY = Math.min(max, Math.max(8, drag.top + dy));
+    b.style.top = `${fabY}px`; b.style.bottom = 'auto';
+  });
+  const end = (e: PointerEvent) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (drag.moved) { swallowClick = true; try { if (fabY !== null) localStorage.setItem(FAB_KEY, String(Math.round(fabY))); } catch { /* ignore */ } }
+    drag = null;
+  };
+  document.addEventListener('pointerup', end);
+  document.addEventListener('pointercancel', end);
+  // A drag must not open the panel: swallow the click that follows it (capture, before main.ts dispatch).
+  document.addEventListener('click', e => {
+    if (!swallowClick) return;
+    swallowClick = false;
+    if ((e.target as Element | null)?.closest?.('.test-fab')) { e.stopPropagation(); e.preventDefault(); }
+  }, true);
+}
 
 const ROLES: Array<[Role, string]> = [['client', 'Клиент'], ['florist', 'Сотрудник'], ['owner', 'Владелец']];
 
