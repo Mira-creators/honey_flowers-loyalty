@@ -150,3 +150,24 @@ input:focus, select:focus, textarea:focus { border-color: var(--c-focus); outlin
 /* Флажок: видимый квадрат 22 px, но нажимается вся строка с подписью высотой от 44 px. */
 .check { min-height: var(--tap); align-items: center; grid-template-columns: 24px 1fr; }
 .check input { width: 22px; height: 22px; margin: 0; }
+
+/* ---------- HF-003: итог и «Начислить» на кассе всегда видны над вкладками ---------- */
+.till-foot { position: sticky; bottom: calc(-1 * var(--sp-6)); z-index: 2; margin: var(--sp-2) calc(-1 * var(--gutter)) calc(-1 * var(--sp-6)); padding: var(--sp-2) var(--gutter) calc(var(--sp-2) + var(--sp-6)); background: var(--c-bg); border-top: var(--line-w) solid var(--c-line); box-shadow: 0 -10px 18px -14px var(--c-shadow); }
+.till-foot .calc { margin: 0 0 var(--sp-2); }
+.till-foot .b.big { margin: 0; }
+@media (max-height: 700px) {
+  .pad button { padding: var(--sp-2h) 0; }
+  .amount-disp { padding: 0; }
+}
+
+/* ---------- HF-004: «Правила» — списки видны целиком, кнопка сохранения не закрывает поля ---------- */
+.f.wide { grid-template-columns: 1fr; gap: var(--sp-1); }
+.f.wide select { width: 100%; white-space: normal; }
+.sticky-save { background: var(--c-bg); border-top: var(--line-w) solid var(--c-line); margin: var(--sp-4) calc(-1 * var(--gutter)) 0; padding: var(--sp-2) var(--gutter) var(--sp-1); box-shadow: 0 -10px 18px -14px var(--c-shadow); }
+/* a focused field is scrolled above the pinned button, not under it */
+.scr:has(.sticky-save), .scr:has(.till-foot) { scroll-padding-bottom: 140px; }
+@media (max-width: 420px) {
+  .cells-ed { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cells-ed label { grid-template-columns: auto 1fr; align-items: center; text-align: left; font-size: var(--fs-xs); }
+  .cells-ed select { font-size: var(--fs-sm); padding: var(--sp-2) var(--sp-2); }
+}

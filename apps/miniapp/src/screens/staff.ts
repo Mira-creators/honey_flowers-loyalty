@@ -61,14 +61,16 @@ function clientView() {
     <div class="amount-disp" aria-live="polite">${amt ? fmt(amt) : '0'}<small>сум</small></div>
     <div class="pad">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '000', '0', '⌫'].map(k => `<button data-act="key" data-k="${k}" aria-label="${k === '⌫' ? 'Стереть' : k}">${k}</button>`).join('')}</div>
     <div class="seg2" role="group" aria-label="Канал"><button data-act="channel" data-v="store" aria-pressed="${st.channel === 'store'}">В магазине</button><button data-act="channel" data-v="delivery" aria-pressed="${st.channel === 'delivery'}">Доставка</button></div>
-    <button class="tog" data-act="redeem" aria-pressed="${st.redeem}" ${c.balance <= 0 ? 'disabled' : ''}><span>Оплатить мёдом${p ? ` · до ${fmt(p.maxRedeem)}` : ''}</span><span class="sw"></span></button>
+    <button class="tog" data-act="redeem" aria-pressed="${st.redeem}" ${c.balance <= 0 ? 'disabled' : ''}><span>Оплатить мёдом${p ? (p.maxRedeem > 0 ? ` · до ${fmt(p.maxRedeem)}` : ` · <span class="mut">${c.balance <= 0 ? 'мёда на счёте нет' : st.giftId ? 'не совмещается с подарком-скидкой' : 'недоступно для этой суммы'}</span>`) : c.balance <= 0 ? ' · <span class="mut">мёда на счёте нет</span>' : ''}</span><span class="sw"></span></button>
     ${gifts.length ? `<label class="fl" for="giftSel">Подарок клиента</label><select id="giftSel" data-change="gift"><option value="">Не применять</option>${gifts.map(g => `<option value="${esc(g.id)}" ${st.giftId === g.id ? 'selected' : ''}>${esc(GIFT_LABELS[g.type] ?? g.type)} ${g.source === 'grant' ? '(подарок владельца)' : g.source === 'birthday' ? `ко дню рождения, до ${esc(fmtDay(g.validUntil, 'ru'))}` : `(ячейка ${g.cell})`}</option>`).join('')}</select>` : ''}
+    <div class="till-foot">
     <div class="calc">${amt ? (p ? `
       <span>К оплате деньгами: <b>${fmt(p.paid)} сум</b>${p.redeemed ? ` · мёдом ${fmt(p.redeemed)}` : ''}${p.discount ? ` · скидка ${fmt(p.discount)}` : ''}</span>
       <span>Кешбэк ${p.pct}%: <b>+${fmt(p.cashback)} мёда</b></span>
       <span>${p.cell ? `Соты: <b>ячейка ${p.cell}</b>${p.unlocksGift ? ` · откроется подарок: ${esc(GIFT_LABELS[p.giftType ?? ''] ?? 'сюрприз')} 🎁` : ''}` : p.cellBlockedReason === 'daily_limit' ? 'Ячейка не засчитается: сегодня уже была покупка' : `Ячейка не засчитается: покупка меньше ${fmt(S.me!.rules.minPurchaseForCell)} сум`}</span>`
       : st.previewError ? `<span class="bad">${esc(st.previewError)}</span>` : '<span>Считаем…</span>') : '<span>Введите сумму покупки</span>'}</div>
-    <button class="b acc full big" data-act="charge" ${!amt || !p || st.busy || own ? 'disabled' : ''}>${st.busy ? 'Начисляем…' : 'Начислить'}</button>`;
+    <button class="b acc full big" data-act="charge" ${!amt || !p || st.busy || own ? 'disabled' : ''}>${st.busy ? 'Начисляем…' : 'Начислить'}</button>
+    </div>`; // HF-003: the total and «Начислить» stay pinned above the tabs on small phones
 }
 
 function doneView() {

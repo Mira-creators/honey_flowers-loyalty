@@ -2,6 +2,8 @@
 // Catches what jsdom e2e cannot: overlaps, tap target sizes, what is visible without scrolling.
 //   HF-002  the 🧪 test button is not over the header (level badge, «+ Приход», role label) and not over the tabs
 //   HF-007  every tap target on B screens is at least 44×44 (UI-17)
+//   HF-003  till: after typing the amount, the total and «Начислить» are visible without scrolling, above the tabs
+//   HF-004  rules: dropdown values fit their box; the save bar covers no field when one is focused
 //
 // Needs a local worker (npm run dev) and playwright-core (npm i --no-save playwright-core).
 // Run: node apps/miniapp/test/layout.mjs [--base=http://127.0.0.1:8787] [--key=local-test-key]
@@ -80,6 +82,7 @@ async function tapTargets(page, label, skip = '') {
 const stamp = Date.now() % 1e6;
 for (const size of Object.keys(SIZES)) {
   // client: first entry, rules/consent, then the card
+  let code = null;
   const cUser = 960000000 + stamp * 10 + (size === 'se' ? 1 : 2);
   {
     const { ctx, page } = await open(size, cUser, 'Layout');
@@ -89,6 +92,7 @@ for (const size of Object.keys(SIZES)) {
     const reg = await api(cUser, 'POST', '/api/test/register', { phone: `+99890${String(cUser).slice(-7)}`, name: 'Layout', consent: true });
     check(`${size} client registered`, reg.status === 201, String(reg.status));
     await page.reload(); await page.waitForTimeout(1200);
+    code = (await (await api(cUser, 'GET', '/api/me')).json())?.client?.code ?? null;
     await fabClear(page, `${size} client home`);
     await tapTargets(page, `${size} client home`);
     await ctx.close();
@@ -100,6 +104,22 @@ for (const size of Object.keys(SIZES)) {
     const { ctx, page } = await open(size, fUser, 'Флорист');
     await fabClear(page, `${size} florist till`);
     await tapTargets(page, `${size} florist till`);
+    // HF-003: client found → amount typed → the total and the button are on screen, above the tabs
+    if (code) {
+      await page.fill('#q', code); await page.click('[data-act="search"]'); await page.waitForTimeout(900);
+      for (const k of ['3', '0', '0', '000']) await page.click(`[data-act="key"][data-k="${k}"]`);
+      await page.waitForTimeout(900);
+      const r = await page.evaluate(() => {
+        const b = document.querySelector('[data-act="charge"]')?.getBoundingClientRect();
+        const calc = document.querySelector('.calc');
+        const tabs = document.querySelector('nav.tabs')?.getBoundingClientRect();
+        return b ? { top: b.top, bottom: b.bottom, limit: tabs ? tabs.top : innerHeight, calcTop: calc?.getBoundingClientRect().top ?? -1, calcText: calc?.textContent ?? '', enabled: !document.querySelector('[data-act="charge"]').disabled } : null;
+      });
+      check(`HF-003 ${size} till: «Начислить» visible above the tabs without scrolling`, !!r && r.top >= 0 && r.bottom <= r.limit + 0.5, JSON.stringify(r));
+      check(`HF-003 ${size} till: the total is visible too`, !!r && r.calcTop >= 0 && /К оплате/.test(r.calcText), r?.calcText?.slice(0, 60));
+      check(`HF-003 ${size} till: the button is ready`, !!r && r.enabled);
+      await tapTargets(page, `${size} florist till with client`);
+    }
     for (const tab of ['stock', 'fresh']) {
       const t = await page.$(`nav.tabs [data-tab="${tab}"]`);
       if (t) { await t.click(); await page.waitForTimeout(700); await fabClear(page, `${size} florist ${tab}`); break; }
@@ -113,6 +133,32 @@ for (const size of Object.keys(SIZES)) {
     const { ctx, page } = await open(size, oUser, 'Владелица');
     await fabClear(page, `${size} owner start`);
     await tapTargets(page, `${size} owner start`, '.stock, .st');
+    // HF-004: open «Правила» (own tab, or «Ещё» when the stock navigation is on)
+    let rulesOpen = false;
+    for (const sel of ['nav.tabs [data-tab="rules"]', '[data-act="stMore"]']) {
+      const el = await page.$(sel); if (!el) continue;
+      await el.click(); await page.waitForTimeout(600);
+      const go = await page.$('[data-act="stMoreGo"][data-tab="rules"]'); if (go) { await go.click(); await page.waitForTimeout(800); }
+      if (await page.$('[data-act="saveRules"]')) { rulesOpen = true; break; }
+    }
+    check(`HF-004 ${size} rules opened`, rulesOpen);
+    if (rulesOpen) {
+      const clipped = await page.evaluate(() => [...document.querySelectorAll('select')].filter((s) => {
+        const o = s.options[s.selectedIndex]; if (!o || !s.getBoundingClientRect().width) return false;
+        const c = document.createElement('canvas').getContext('2d'); c.font = getComputedStyle(s).font;
+        return c.measureText(o.text).width > s.clientWidth - 28; // minus the arrow and padding
+      }).map((s) => s.options[s.selectedIndex].text));
+      check(`HF-004 ${size} rules: dropdown values not cut`, clipped.length === 0, clipped.join(' | '));
+      // focus each field: it must end up above the save bar
+      const covered = [];
+      for (const el of await page.$$('.scr input:not([type=checkbox]):not([disabled]), .scr select')) {
+        await el.focus(); await el.scrollIntoViewIfNeeded(); await page.waitForTimeout(60);
+        const hit = await el.evaluate((e) => { const r = e.getBoundingClientRect(), bar = document.querySelector('.sticky-save')?.getBoundingClientRect(); return bar && r.bottom > bar.top + 1 && r.top < bar.bottom ? (e.id || e.getAttribute('aria-label') || e.dataset.key) : null; });
+        if (hit) covered.push(hit);
+      }
+      check(`HF-004 ${size} rules: the save bar covers no focused field`, covered.length === 0, covered.join(' | '));
+      await tapTargets(page, `${size} owner rules`);
+    }
     await ctx.close();
   }
 }
