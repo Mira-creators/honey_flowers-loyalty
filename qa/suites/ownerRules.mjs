@@ -35,7 +35,8 @@ export async function run() {
     s.eq('rules: levels by count 0 / 3 / 10, sticky, 90 days', [rules.levels.map((l) => [l.id, l.pct, l.from]), rules.levelBy, rules.levelMode, rules.levelWindowDays, rules.levelResetDays, rules.levelResetWarnDays],
       [[['bee', 1, 0], ['queen', 3, 3], ['gold', 5, 10]], 'count', 'sticky', 90, 90, [7, 1]]);
     s.eq('rules: мёд, bonus, cells, birthday, reversal', [rules.expiryDays, rules.expiryWarnDays, rules.welcomeBonus, rules.minPurchaseForCell, rules.maxCellsPerDay, rules.maxRedeemPct, rules.birthdayEnabled, rules.birthdayPct, rules.staffCanReverse],
-      [180, [14, 7, 1], 15_000, 0, 1, 50, true, 10, true]);
+      // API-11 (Мираслав 01.12): a cell from 50 000 сум, the questionnaire had 0.
+      [180, [14, 7, 1], 15_000, 50_000, 1, 50, true, 10, true]);
 
     // ---------------------------------------------------------------- Д1 consent gate
     const noConsent = await as(A).post('/api/test/register', { phone: '+998 97 100 00 01', name: 'Без согласия' });
@@ -48,8 +49,9 @@ export async function run() {
     const a = regA.body.client.id;
 
     // ---------------------------------------------------------------- Л5 + cap, Л2 one purchase per day
-    const p1 = await buy(a, 20_000, { redeem: true });
-    s.eq('Л5: welcome bonus spendable at once within 50 % (20 000 → 10 000)', [p1.preview.redeemed, p1.preview.paid, p1.preview.cashback, p1.preview.cell], [10_000, 10_000, 100, 1]);
+    // 60 000: a cell needs ≥ 50 000 since API-11 (01.12); мёд up to 50 % = 30 000, balance 15 000.
+    const p1 = await buy(a, 60_000, { redeem: true });
+    s.eq('Л5: welcome bonus spendable at once within 50 % (60 000 → 15 000)', [p1.preview.redeemed, p1.preview.paid, p1.preview.cashback, p1.preview.cell], [15_000, 45_000, 450, 1]);
     const p2 = await buy(a, 500_000);
     s.eq('Л2: the same day counts once (no cell, level metric 1)', [p2.preview.cell, p2.client.spent], [null, 1]);
     await clock(1);

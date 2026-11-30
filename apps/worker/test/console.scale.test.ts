@@ -144,6 +144,26 @@ describe('owner console at 2 000 clients / 20 000 purchases', () => {
     console.log(`overview 90 d: ${m.calls} round trips, ${m.stmts} statements, ${m.rowsRead} rows read cold, ${warm.rowsRead} warm, ${m.ms} ms`);
   });
 
+  it('API-10: the first open of a year reads each purchase of the two periods about once, not once per chart bucket', async () => {
+    await db().prepare('DELETE FROM stats_buyers').run(); // cold: nothing cached yet
+    const from = daysAgo(364);
+    const cold = await measured<ConsoleOverviewDTO>(`/api/owner/console/overview?from=${from}&to=${today}`);
+    const inBoth = purchases.filter((p) => inRange(p.at, daysAgo(729), today)).length; // current + previous year
+    const dayRows = 730 + 10;
+    expect(cold.rowsRead, `cold ${cold.rowsRead} rows for ${inBoth} purchases`).toBeLessThanOrEqual(Math.ceil(inBoth * 1.2) + dayRows * 2);
+    const warm = await measured<ConsoleOverviewDTO>(`/api/owner/console/overview?from=${from}&to=${today}`);
+    expect(warm.body).toEqual(cold.body);
+    expect(warm.rowsRead).toBeLessThan(dayRows * 2);
+    // exact distinct buyers per monthly bucket
+    for (const b of cold.body.series) {
+      const i = cold.body.series.indexOf(b), next = cold.body.series[i + 1]?.bucket;
+      const end = next ? keyFromDayNumber(dayNumberFromKey(next) - 1) : today;
+      const start = b.bucket < from ? from : b.bucket;
+      expect(b.buyers, b.bucket).toBe(new Set(purchases.filter((p) => !p.reversedAt && inRange(p.at, start, end)).map((p) => p.client)).size);
+    }
+    console.info(`API-10 year overview: cold ${cold.rowsRead} rows (${inBoth} purchases in both years), warm ${warm.rowsRead}`);
+  });
+
   it('clients: matches, sums and full keyset walk (export path) are exact', async () => {
     const from = daysAgo(179);
     const first = await measured<ConsoleClientsPageDTO>(`/api/owner/console/clients?from=${from}&to=${today}&sort=total&dir=desc&limit=50`);
