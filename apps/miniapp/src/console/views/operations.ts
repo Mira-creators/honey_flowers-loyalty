@@ -1,6 +1,6 @@
 import type { ConsoleOpKind, ConsoleOperationRow, ConsoleOperationsPageDTO, ConsoleOpsTotals, StaffDTO } from '@honey/contracts';
 import { ApiErr, capi } from '../api';
-import { acts, esc, fmt, intParam, q, setQuery, shell, submits, tashkent, toast, urlPeriod } from '../core';
+import { acts, esc, fmt, intParam, q, setQuery, shell, submits, tashkent, toast, urlPeriod, shownAt } from '../core';
 import { csvLine, downloadCsv, EXPORT_CAP } from '../files';
 
 export const KIND_LABELS: Record<ConsoleOpKind, string> = {
@@ -115,7 +115,7 @@ export function opsView(): string {
         ? '<p class="cx-mut">За период операций нет.</p>'
         : `<div class="cx-table-wrap"><table class="cx-table"><thead><tr><th>Когда (Ташкент)</th><th>Операция</th><th>Клиент</th><th>Сотрудник</th><th class="num">Сумма, сум</th><th class="num">Мёд</th><th>Комментарий</th></tr></thead><tbody>
           ${rows.map((r) => `<tr class="${r.status === 'reversed' && r.kind === 'purchase' ? 'cx-struck' : ''}">
-            <td class="nowrap">${esc(tashkent(r.at))}</td>
+            <td class="nowrap">${esc(shownAt(r.at))}</td>
             <td>${KIND_LABELS[r.kind]}${r.status === 'reversed' && r.kind === 'purchase' ? ' <span class="cx-tag">отменена</span>' : ''}</td>
             <td>${esc(r.clientName || '—')}<div class="cx-mut">${esc(r.clientPhone ?? '')}</div></td>
             <td>${esc(r.staffName ?? '—')}</td>

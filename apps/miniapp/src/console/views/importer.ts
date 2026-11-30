@@ -1,7 +1,7 @@
 import type { ImportBatchDTO, ImportField, ImportOptions, ImportPreviewRow, ImportRowResult, ImportRowStatus } from '@honey/contracts';
 import { buildImportRows, detectHeaderRow, detectImportColumns, IMPORT_FIELDS } from '@honey/contracts';
 import { ApiErr, capi } from '../api';
-import { acts, changes, esc, fmt, plural, shell, tashkent, toast } from '../core';
+import { acts, changes, esc, fmt, plural, shell, toast, shownAt } from '../core';
 import { readTable } from '../files';
 
 /**
@@ -142,9 +142,9 @@ function batchesCard(): string {
   const b = st.batches;
   return `<div class="cx-card"><h3 class="cx-h3">Прошлые импорты</h3>
     ${!b ? '<p class="cx-mut">Загрузка…</p>' : !b.length ? '<p class="cx-mut">Импортов ещё не было.</p>' : `<div class="cx-table-wrap"><table class="cx-table"><thead><tr><th>Когда</th><th>Файл</th><th>Кто</th><th class="num">Создано</th><th class="num">Обновлено</th><th class="num">Пропущено</th><th class="num">Мёд</th><th class="num">Вошли в Telegram</th><th></th></tr></thead><tbody>
-      ${b.map((x) => `<tr class="${x.status === 'undone' ? 'cx-struck' : ''}"><td class="nowrap">${esc(tashkent(x.createdAt))}</td><td>${esc(x.fileName ?? '')}</td><td>${esc(x.createdBy ?? '')}</td>
+      ${b.map((x) => `<tr class="${x.status === 'undone' ? 'cx-struck' : ''}"><td class="nowrap">${esc(shownAt(x.createdAt))}</td><td>${esc(x.fileName ?? '')}</td><td>${esc(x.createdBy ?? '')}</td>
         <td class="num">${fmt(x.created)}</td><td class="num">${fmt(x.updated)}</td><td class="num">${fmt(x.skipped)}</td><td class="num">${fmt(x.honey)}</td><td class="num">${fmt(x.claimed)}</td>
-        <td>${x.status === 'undone' ? `отменён ${esc(tashkent(x.undoneAt))}` : `<button class="cx-link bad" data-act="impUndo" data-id="${esc(x.id)}">Отменить</button>`}</td></tr>`).join('')}
+        <td>${x.status === 'undone' ? `отменён ${esc(shownAt(x.undoneAt))}` : `<button class="cx-link bad" data-act="impUndo" data-id="${esc(x.id)}">Отменить</button>`}</td></tr>`).join('')}
       </tbody></table></div><p class="cx-mut">Отмена удаляет созданных импортом клиентов, пока с ними ничего не происходило (не вошли в Telegram, не покупали).</p>`}
   </div>`;
 }

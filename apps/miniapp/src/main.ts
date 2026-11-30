@@ -21,6 +21,7 @@ import { testButton } from './screens/testbar';
 import { myCardView } from './screens/myCard';
 import { legalPageView, reconsentView } from './screens/legal';
 import { installUi } from './ui/install'; // B1: «нет сети» banner, closeSheet
+import { loadingState, errorState } from './ui/kit'; // B2: boot loading / error states
 import { floristInStock, ST, stockBack, stockBoot, stockKey, stockNav, stockView } from './screens/stock';
 
 const root = document.getElementById('app')!;
@@ -62,7 +63,7 @@ function render() {
   let html: string, key: string;
   if (S.legalPage) { html = legalPageView(); key = 'legal-' + S.legalPage; }
   else if (S.needsLogin) { html = loginView(); key = 'login'; }
-  else if (S.fatal || !S.me) { html = S.loading ? `<main class="scr center-all"><div class="spinner" aria-label="Загрузка"></div></main>` : errorView(); key = 'err'; }
+  else if (S.fatal || !S.me) { html = S.loading ? `<main class="scr center-all">${loadingState(T(S.lang).loading)}</main>` /* UI-30, B2 */ : errorView(); key = 'err'; }
   else {
     const role = S.me.role;
     // Д1: a client whose stored consent is not the current version is asked (once) before anything else.
@@ -122,7 +123,7 @@ actions.testLogin = async () => {
 };
 function errorView() {
   const t = T(S.lang);
-  return `<main class="scr center-all"><div class="onb"><h2 class="disp">${sessionExpired ? t.sessionExpiredTitle : t.errorTitle}</h2><p>${esc(S.fatal ?? '')}</p><button class="b acc" data-act="retry">${sessionExpired && tg.inTelegram ? t.closeApp : t.retry}</button></div></main>`;
+  return `<main class="scr center-all">${errorState({ title: sessionExpired ? t.sessionExpiredTitle : t.errorTitle, text: S.fatal ?? t.loadErrText, action: { text: sessionExpired && tg.inTelegram ? t.closeApp : t.retry, act: 'retry' } })}</main>`; // B2: design-system error state
 }
 actions.retry = async () => {
   if (sessionExpired) { if (tg.inTelegram) { tg.close(); return; } sessionExpired = false; }

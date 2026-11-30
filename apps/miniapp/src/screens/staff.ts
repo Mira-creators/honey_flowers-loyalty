@@ -5,11 +5,12 @@ import { GIFT_LABELS, REVERSE_REASONS } from '../config/texts';
 import { api, ApiErr, newIdempotencyKey } from '../api';
 import { tg } from '../tg';
 import { esc, fmt, toast, sheet, closeLayer, debounce } from '../ui/dom';
+import { fmtDay, fmtDateTime } from '../ui/dates';
 import { IC } from '../ui/icons';
 import { openGrantSheet } from './grantSheet';
 import { myCardButton } from './myCard';
 
-const dt = (iso: string) => new Date(iso).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const dt = (iso: string) => fmtDateTime(iso, 'ru'); // UI-23
 /** '+998901234567' → '+998 90 123 45 67'. */
 const prettyPhone = (p: string) => p.replace(/^\+998(\d{2})(\d{3})(\d{2})(\d{2})$/, '+998 $1 $2 $3 $4');
 const roleName = () => ({ florist: 'Сотрудник', manager: 'Сотрудник', owner: 'Владелец', client: 'Клиент' }[S.me!.role]);
@@ -61,7 +62,7 @@ function clientView() {
     <div class="pad">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '000', '0', '⌫'].map(k => `<button data-act="key" data-k="${k}" aria-label="${k === '⌫' ? 'Стереть' : k}">${k}</button>`).join('')}</div>
     <div class="seg2" role="group" aria-label="Канал"><button data-act="channel" data-v="store" aria-pressed="${st.channel === 'store'}">В магазине</button><button data-act="channel" data-v="delivery" aria-pressed="${st.channel === 'delivery'}">Доставка</button></div>
     <button class="tog" data-act="redeem" aria-pressed="${st.redeem}" ${c.balance <= 0 ? 'disabled' : ''}><span>Оплатить мёдом${p ? ` · до ${fmt(p.maxRedeem)}` : ''}</span><span class="sw"></span></button>
-    ${gifts.length ? `<label class="fl" for="giftSel">Подарок клиента</label><select id="giftSel" data-change="gift"><option value="">Не применять</option>${gifts.map(g => `<option value="${esc(g.id)}" ${st.giftId === g.id ? 'selected' : ''}>${esc(GIFT_LABELS[g.type] ?? g.type)} ${g.source === 'grant' ? '(подарок владельца)' : g.source === 'birthday' ? `ко дню рождения, до ${esc(g.validUntil ?? '')}` : `(ячейка ${g.cell})`}</option>`).join('')}</select>` : ''}
+    ${gifts.length ? `<label class="fl" for="giftSel">Подарок клиента</label><select id="giftSel" data-change="gift"><option value="">Не применять</option>${gifts.map(g => `<option value="${esc(g.id)}" ${st.giftId === g.id ? 'selected' : ''}>${esc(GIFT_LABELS[g.type] ?? g.type)} ${g.source === 'grant' ? '(подарок владельца)' : g.source === 'birthday' ? `ко дню рождения, до ${esc(fmtDay(g.validUntil, 'ru'))}` : `(ячейка ${g.cell})`}</option>`).join('')}</select>` : ''}
     <div class="calc">${amt ? (p ? `
       <span>К оплате деньгами: <b>${fmt(p.paid)} сум</b>${p.redeemed ? ` · мёдом ${fmt(p.redeemed)}` : ''}${p.discount ? ` · скидка ${fmt(p.discount)}` : ''}</span>
       <span>Кешбэк ${p.pct}%: <b>+${fmt(p.cashback)} мёда</b></span>

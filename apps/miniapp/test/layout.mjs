@@ -86,7 +86,8 @@ for (const size of Object.keys(SIZES)) {
     await tapTargets(page, `${size} client onboarding`);
     const legal = await page.$('[data-act="openLegal"]');
     if (legal) { await legal.click(); await page.waitForTimeout(600); await tapTargets(page, `${size} client legal`); }
-    await api(cUser, 'POST', '/api/test/register', { phone: `+99890${String(cUser).slice(-7)}` }).catch(() => {});
+    const reg = await api(cUser, 'POST', '/api/test/register', { phone: `+99890${String(cUser).slice(-7)}`, name: 'Layout', consent: true });
+    check(`${size} client registered`, reg.status === 201, String(reg.status));
     await page.reload(); await page.waitForTimeout(1200);
     await fabClear(page, `${size} client home`);
     await tapTargets(page, `${size} client home`);
