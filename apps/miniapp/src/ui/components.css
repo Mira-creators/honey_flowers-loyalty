@@ -171,3 +171,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--c-focus); outlin
   .cells-ed label { grid-template-columns: auto 1fr; align-items: center; text-align: left; font-size: var(--fs-xs); }
   .cells-ed select { font-size: var(--fs-sm); padding: var(--sp-2) var(--sp-2); }
 }
+
+/* UI-36: route arrows between honeycomb cells */
+#comb .c-route { fill: none; stroke: var(--c-muted); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; opacity: .75; }
+#comb .c-route.done { stroke: var(--c-accent-deep); opacity: .9; }
