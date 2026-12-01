@@ -5,7 +5,7 @@
 .st-bad { color: var(--c-bad); }
 
 /* builder tiles */
-.st-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(106px, 1fr)); gap: 8px; margin: 8px 0 12px; }
+.st-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); /* HF-005: 3 columns from 340 px wide */ gap: 8px; margin: 8px 0 12px; }
 .st-tile { background: var(--c-surface2); border-radius: calc(var(--r-card) * .6); padding: 8px 6px 6px; display: grid; gap: 4px; border: 1.5px solid transparent; min-width: 0; }
 .st-tile.on { border-color: var(--c-accent); background: var(--c-surface); }
 .st-tile-main { border: 0; background: none; padding: 0; display: grid; justify-items: center; gap: 4px; cursor: pointer; color: var(--c-ink); font: inherit; min-width: 0; }
@@ -105,3 +105,10 @@
 /* A8: pending write-offs on the owner's «Склад» tab */
 .tabs button { position: relative; }
 .st-tabn { position: absolute; top: 2px; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--c-bad); color: #fff; font: 700 11px/18px var(--font-body); text-align: center; }
+/* HF-005: short phones (iPhone SE, 360×640) — tiles a bit tighter so two rows fit above the panel */
+@media (max-height: 700px) {
+  .st-tiles { gap: 6px; margin-top: 6px; }
+  .st-tile { padding: 6px 5px 5px; gap: 3px; }
+  .st-tile-main { gap: 2px; }
+  .st .search { margin-bottom: 6px; }
+}

@@ -18,6 +18,7 @@ const curl = (user, method, p, body) => fetch(BASE + p, { method, headers: { "X-
 
 const PHONES = [
   { name: "iPhone SE", width: 375, height: 667 },
+  { name: "Android 360×640", width: 360, height: 640 },
   { name: "iPhone 14", width: 390, height: 844 },
 ];
 
@@ -39,6 +40,14 @@ try {
     await p.goto(`${BASE}/?testUser=${F}&testName=${encodeURIComponent("Дилноза")}&testKey=${encodeURIComponent(KEY)}`);
     await p.click('[data-act="stTab"][data-tab="bouquet"]', { timeout: 15000 });
     await p.waitForSelector(`[data-item="${id("RN60")}"]`, { timeout: 15000 });
+    // HF-005: an empty bouquet — the panel is one line, at least two rows of tiles are visible above it
+    const e = await p.evaluate(() => {
+      const sum = document.getElementById("stSum").getBoundingClientRect();
+      const tops = [...document.querySelectorAll(".st-tile")].map((t) => t.getBoundingClientRect()).filter((r) => r.top >= 0 && r.bottom <= sum.top + 1).map((r) => Math.round(r.top));
+      return { sum: Math.round(sum.height), rows: new Set(tops).size };
+    });
+    await p.screenshot({ path: `/tmp/layout-${ph.width}-empty.png` });
+    check(`HF-005 ${ph.name}: empty bouquet — panel ${e.sum}px (one line ≤ 56), tile rows visible ${e.rows} (≥ 2)`, e.sum <= 56 && e.rows >= 2, JSON.stringify(e));
     for (const sku of ["RN60", "EUC", "KRF"]) await p.click(`[data-item="${id(sku)}"] .st-tile-main`);
     await p.click(`[data-act="stQty"][data-id="${id("EUC")}"]`);
     await p.fill("#stQtyIn", "40");

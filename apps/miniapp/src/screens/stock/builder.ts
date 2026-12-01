@@ -84,8 +84,8 @@ export function builderView(): string {
     <div class="search one"><input id="stQ" data-input="stQ" placeholder="Поиск сорта…" value="${esc(b.q)}" autocomplete="off" inputmode="search">${b.q ? '<button class="b" data-act="stQClear" aria-label="Сбросить поиск">✕</button>' : ''}</div>
     <div class="chips scroll"><button class="chip" data-act="stGroup" data-g="" aria-pressed="${!b.group}">Все</button>${groups.map((g) => `<button class="chip" data-act="stGroup" data-g="${esc(g)}" aria-pressed="${b.group === g}">${esc(g)}</button>`).join('')}</div>
     <div class="st-tiles">${tiles || '<p class="mut">Ничего не найдено</p>'}</div>
-    <div class="st-sum ${b.more ? 'more' : ''}" id="stSum">
-      ${n ? `<div class="st-comp">${comp}${lastUndo ? `<button class="st-undo-b" data-act="stUndo" aria-label="Отменить: ${esc(lastUndo.label)}" title="Отменить: ${esc(lastUndo.label)}">↶</button>` : ''}</div>` : `<p class="mut st-hint">Нажмите на цветок, чтобы добавить${lastUndo ? ` · <button class="link" data-act="stUndo">↶ ${esc(lastUndo.label)}</button>` : ''}</p>`}
+    ${!n ? `<div class="st-sum empty" id="stSum"><p class="mut st-hint">Нажмите на цветок или шаблон${lastUndo ? ` · <button class="link" data-act="stUndo">↶ ${esc(lastUndo.label)}</button>` : ''}</p></div>` : `<div class="st-sum ${b.more ? 'more' : ''}" id="stSum">
+      <div class="st-comp">${comp}${lastUndo ? `<button class="st-undo-b" data-act="stUndo" aria-label="Отменить: ${esc(lastUndo.label)}" title="Отменить: ${esc(lastUndo.label)}">↶</button>` : ''}</div>
       <div class="st-line">
         <span class="st-line-c">себест. <b id="stCost">${money(cost.cost.costUzs)}</b></span>
         <span class="st-price"><input id="stPrice" data-input="stPrice" inputmode="numeric" maxlength="9" value="${esc(b.priceEdited ? b.price : '')}" placeholder="${esc(cost.suggested ? fmt(cost.suggested) : 'цена')}" aria-label="Цена букета, по умолчанию рекомендованная" ${pricing.priceMode === 'fixed' ? 'disabled' : ''}></span>
@@ -104,7 +104,7 @@ export function builderView(): string {
         <div class="seg2 sm" role="group" aria-label="Вид букета"><button data-act="stKind" data-v="order" aria-pressed="${b.kind === 'order'}">Заказ</button><button data-act="stKind" data-v="showcase" aria-pressed="${b.kind === 'showcase'}">Витрина</button></div>
         <button class="b acc big" data-act="stAssemble" ${!n || ST.busy || sh.mode === 'blocked' ? 'disabled' : ''}>${ST.busy ? 'Сохраняем…' : b.kind === 'order' ? 'Собран → продать' : 'Собран → витрина'}</button>
       </div>
-    </div>`;
+    </div>`}`;
 }
 
 /** UI-34: a price at (or under) the cost is flagged — easy to type 400 000 for a 398 000 bouquet. */
