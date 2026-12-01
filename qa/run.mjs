@@ -2,7 +2,7 @@
 // QA suite entry: `npm run qa` (all areas) or `npm run qa -- --only=scenarios,fuzz`.
 // Starts its own Worker on :8797 (QA_PORT) with a FRESH local D1 in qa/.run/, unless BASE points
 // to an already running QA worker. Options:
-//   --only=a,b       areas: scenarios, owner, clients, console, concurrency, fuzz, model, security, scale, miniapp, stock
+//   --only=a,b       areas: scenarios, owner, clients, console, concurrency, fuzz, model, security, scale, miniapp, stock, audit
 //   --seed=N         seed of the randomized model test (default: random, printed)
 //   --ops=N --clients=N   size of the model test (default 3000 / 200)
 //   --scale-clients=N --scale-ops=N   size of the scale test (default 2000 / 20000)
@@ -14,7 +14,7 @@ import { area, printSummary, note } from './lib/report.mjs';
 import { RUN_DIR, restartWorker, startWorker, stopFakeTelegram, stopWorker, worker } from './lib/worker.mjs';
 
 const args = Object.fromEntries(process.argv.slice(2).map((a) => { const [k, v] = a.replace(/^--/, '').split('='); return [k, v ?? true]; }));
-const ALL = ['scenarios', 'owner', 'clients', 'console', 'concurrency', 'fuzz', 'model', 'security', 'scale', 'miniapp', 'stock'];
+const ALL = ['scenarios', 'owner', 'clients', 'console', 'concurrency', 'fuzz', 'model', 'security', 'scale', 'miniapp', 'stock', 'audit'];
 const only = args.only ? String(args.only).split(',') : ALL;
 const extra = {};
 
@@ -54,6 +54,8 @@ try {
   await section('model', async () => (await import('./suites/model.mjs')).run({ seed: args.seed ? Number(args.seed) : undefined, ops: Number(args.ops || 3000), clients: Number(args.clients || 200) }));
   await section('security', async () => (await import('./suites/security.mjs')).run());
   await section('scale', async () => (await import('./suites/scale.mjs')).run({ clients: Number(args['scale-clients'] || 2000), ops: Number(args['scale-ops'] || 20000) }));
+  // audit 27.11 fixes without a tagged test (chat C); switches to the owner's rules and back
+  await section('audit', async () => (await import('./suites/audit.mjs')).run());
   if (only.includes('miniapp')) await useRules('owner');
   await section('miniapp', async () => (await import('./suites/miniapp.mjs')).run());
   // «Склад» (STOCK_ENABLED): model run with invariants, concurrency, fuzz, roles + flag, Mini App smoke
