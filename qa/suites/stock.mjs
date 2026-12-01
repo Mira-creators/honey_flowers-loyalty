@@ -129,7 +129,13 @@ export async function run({ seed = Math.floor(Math.random() * 1e9), ops = 400 } 
   const euw = tracked.find((i) => i.sku === 'EUW') ?? tracked[0];
   const have = (await as(F1).get(`/api/stock/items/${euw.id}`)).body.qty;
   if (have > 0) await as(OWNER).post('/api/stock/writeoffs', { idempotencyKey: newKey('qw'), lines: [{ itemId: euw.id, qty: have, reason: 'other' }], note: 'обнуление для теста' });
-  await as(OWNER).post('/api/stock/receipts', { idempotencyKey: newKey('qr'), currency: 'UZS', priceMode: 'lines', confirm: true, confirmStop: true, lines: [{ itemId: euw.id, qty: 10, unit: 'base', price: 15_000, per: 'unit' }] });
+  // HF-001: after the model run the item may be «в минус» — the receipt settles that debt first, so receive
+  // 10 + debt to leave exactly 10 on sale (otherwise 7 on sale → «2 and 6», which is correct, not a race)
+  const debt = Math.max(0, -have);
+  if (debt) note('stock', `concurrency: the item was ${debt} in debt after the model run — received 10 + ${debt}`);
+  await as(OWNER).post('/api/stock/receipts', { idempotencyKey: newKey('qr'), currency: 'UZS', priceMode: 'lines', confirm: true, confirmStop: true, lines: [{ itemId: euw.id, qty: 10 + debt, unit: 'base', price: 15_000, per: 'unit' }] });
+  const onSale = (await as(F1).get(`/api/stock/items/${euw.id}`)).body.qty;
+  c.eq('before the race: exactly 10 stems on sale (debt settled)', onSale, 10);
   const last = await Promise.all(Array.from({ length: 8 }, (_, k) => as(k % 2 ? F1 : F2).post('/api/stock/bouquets', { idempotencyKey: newKey('qc'), kind: 'showcase', lines: [{ itemId: euw.id, qty: 3 }] })));
   c.eq('8 parallel bouquets of 3 on the last 10 stems: 3 succeed, 5 get stock_short', [last.filter((x) => x.status === 201).length, last.filter((x) => x.body?.error?.code === 'stock_short').length], [3, 5]);
   const one = last.find((x) => x.status === 201).body.bouquet.id;
