@@ -63,7 +63,8 @@ export function stockNav(role: string): string | null {
     const t = S.owner.tab;
     items = [
       btn('otab', 'data-tab="desk"', t === 'desk', IC.card, 'Касса'),
-      btn('stOwnerStock', '', t === 'stock', IC_BOX, 'Склад'),
+      // A8: write-offs waiting for the owner — a number on the tab, so she sees them from the cash desk
+      btn('stOwnerStock', ST.status?.pendingApprovals ? `aria-label="Склад, на подтверждение: ${ST.status.pendingApprovals}"` : '', t === 'stock', IC_BOX, `Склад${ST.status?.pendingApprovals ? `<span class="st-tabn">${ST.status.pendingApprovals}</span>` : ''}`),
       btn('otab', 'data-tab="clients"', t === 'clients', IC.clients, 'Клиенты'),
       btn('otab', 'data-tab="stats"', t === 'stats', IC.stats, 'Статистика'),
       btn('stMore', '', OWNER_MORE.some(([k]) => k === t), IC_MORE, 'Ещё'),

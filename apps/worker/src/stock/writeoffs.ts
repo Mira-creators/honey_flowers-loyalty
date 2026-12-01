@@ -124,7 +124,10 @@ export async function postWriteoff(app: AppContext, caller: Caller, body: unknow
       if (k === 'idempotency' || k === 'lot_bounds' || k === 'stale') { if (k === 'stale') await backoff(attempt); continue; }
       mapPostingError(e);
     }
-    return writeoffResult(app, docId, false);
+    const res = await writeoffResult(app, docId, false);
+    // A8: the owners learn at once (Telegram, with the decision buttons); the write-off is already posted
+    if (res.approval === 'pending') app.defer(import('./notify.js').then((n) => n.notifyWriteoffPending(app, docId, cfg)));
+    return res;
   }
   throw new HttpError(409, 'conflict', 'Остаток одновременно изменился — проверьте и повторите');
 }
@@ -180,6 +183,8 @@ export async function decideWriteoff(app: AppContext, caller: Caller, docId: str
     if (k === 'doc_guard' || k === 'idempotency' || k === 'already_cancelled') throw new HttpError(409, 'already_decided', 'Списание уже подтверждено или отклонено');
     mapPostingError(e);
   }
+  // UI-10: the florist learns about a rejection (the stems are back on stock)
+  if (decided === 'rejected') app.defer(import('./notify.js').then((n) => n.notifyWriteoffDecided(app, docId, decided, v.reason ?? null)));
   return { docId, approval: decided };
 }
 

@@ -37,6 +37,10 @@ stockRoutes.get('/status', async (c) => {
     canEditCatalog: can(caller.role, 'catalog.edit', cfg),
     canApprove: can(caller.role, 'writeoff.approve', cfg),
   };
+  if (out.canApprove) {
+    const r = await c.get('app').repo.db.prepare(`SELECT COUNT(*) AS n FROM stock_docs WHERE kind = 'writeoff' AND approval = 'pending'`).first<{ n: number }>();
+    out.pendingApprovals = Number(r?.n ?? 0);
+  }
   return c.json(out);
 });
 

@@ -101,3 +101,7 @@
 
 /* A4: template composition editor */
 .st-tpq { width: 64px; margin: 0; text-align: center; min-height: 40px; }
+
+/* A8: pending write-offs on the owner's «Склад» tab */
+.tabs button { position: relative; }
+.st-tabn { position: absolute; top: 2px; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--c-bad); color: #fff; font: 700 11px/18px var(--font-body); text-align: center; }

@@ -19,6 +19,8 @@ export interface StockStatusDTO {
   canReceive: boolean;
   canEditCatalog: boolean;
   canApprove: boolean;
+  /** A8: write-offs waiting for this owner's decision (the badge on «Склад»); only when canApprove. */
+  pendingApprovals?: number;
 }
 
 export interface StockPricingDTO {

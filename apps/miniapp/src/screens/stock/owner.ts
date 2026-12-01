@@ -14,7 +14,11 @@ import { dayTxt, loadCatalog, money, qtyText, render, ST, tile } from './st';
 export async function openStockHome() {
   ST.screen = 'home';
   render();
-  try { ST.overview = await sapi.overview(); ST.error = null; } catch (e) { ST.error = (e as Error).message; }
+  try {
+    ST.overview = await sapi.overview(); ST.error = null;
+    // A8: the badge on «Склад» follows the list the owner sees
+    if (ST.status) ST.status.pendingApprovals = ST.overview.pendingApprovals.length;
+  } catch (e) { ST.error = (e as Error).message; }
   render();
 }
 

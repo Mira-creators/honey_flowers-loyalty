@@ -281,8 +281,10 @@ const curl = (user, method, p, body) => fetch(BASE + p, { method, headers: { "X-
     ow.act("stOwnerStock");
     // Other suites may leave pending write-offs in the same DB: wait for THIS one's button, not any.
     check("approval: owner sees «На подтверждение»", await ow.until(() => ow.text().includes("На подтверждение") && ow.q(`[data-act="stApprove"][data-id="${myWo?.docId}"]`)), ow.text().slice(0, 400));
+    check("A8: «Склад» tab shows the pending count", await ow.until(() => ow.q('[data-act="stOwnerStock"] .st-tabn')?.textContent === "1"), ow.q('[data-act="stOwnerStock"]')?.outerHTML);
     ow.act("stApprove", `[data-id="${myWo?.docId}"]`);
     check("approval: approved", await ow.until(() => ow.toasts().includes("подтверждено")), ow.toasts());
+    check("A8: badge gone after the decision", await ow.until(() => !ow.q('[data-act="stOwnerStock"] .st-tabn')), ow.q('[data-act="stOwnerStock"]')?.outerHTML);
     const pend = await curl(O, "GET", "/api/owner/stock/approvals");
     check("approval: this write-off is no longer pending", Array.isArray(pend.body) && !!myWo && !pend.body.some((p) => p.docId === myWo.docId), JSON.stringify(pend.body).slice(0, 200));
 
