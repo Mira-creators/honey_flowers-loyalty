@@ -7,6 +7,7 @@ import { openBuilder } from './builder';
 import { openFresh } from './fresh';
 import { openReceipt } from './receipt';
 import { sapi } from './sapi';
+import { openSuppliers, openTemplates } from './refs';
 import { openShowcase } from './showcase';
 import { dayTxt, loadCatalog, money, qtyText, render, ST, tile } from './st';
 
@@ -33,7 +34,7 @@ export function stockHomeView(): string {
       <div class="kpi"><div class="v ${wasteCls}">${w.pct === null ? '—' : `${String(w.pct).replace('.', ',')}%`}</div><div class="k">потери за 7 дней · ${money(w.wasteUzs)} (норма ${w.normPct}%)</div></div>
       <div class="kpi"><div class="v">${o.showcase.count}</div><div class="k">на витрине · ${money(o.showcase.valueUzs)}</div></div>
     </div>
-    <div class="grid2" style="margin-top:0"><button class="b" data-act="stGo" data-s="bouquet">💐 Собрать букет</button><button class="b" data-act="stGo" data-s="receipt">📦 Приход</button><button class="b" data-act="stGo" data-s="fresh">🌡️ Свежесть, списание</button><button class="b" data-act="stGo" data-s="showcase">🪟 Витрина</button><button class="b full" data-act="stGo" data-s="catalog">📋 Каталог</button></div>
+    <div class="grid2" style="margin-top:0"><button class="b" data-act="stGo" data-s="bouquet">💐 Собрать букет</button><button class="b" data-act="stGo" data-s="receipt">📦 Приход</button><button class="b" data-act="stGo" data-s="fresh">🌡️ Свежесть, списание</button><button class="b" data-act="stGo" data-s="showcase">🪟 Витрина</button><button class="b" data-act="stGo" data-s="catalog">📋 Каталог</button><button class="b" data-act="stGo" data-s="suppliers">🚚 Поставщики</button><button class="b full" data-act="stGo" data-s="templates">💐 Шаблоны букетов</button></div>
     ${o.pendingApprovals.length ? `<div class="sub">На подтверждение (${o.pendingApprovals.length})</div><div class="list">${o.pendingApprovals.map((p) => `<div class="st-card"><div class="st-row"><b>Списание №${p.number}</b><b>${money(p.valueUzs)}</b></div>
         <div class="s mut">${esc(p.lines.map((l) => `${l.name} × ${fmt(l.qty)} (${l.reason})`).join(', '))}</div><div class="s mut">${esc(p.actor)} · ${new Date(p.createdAt).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}${p.note ? ` · ${esc(p.note)}` : ''}</div>
         <div class="st-actions"><button class="b sm acc" data-act="stApprove" data-id="${esc(p.docId)}">Подтвердить</button><button class="b sm danger-outline" data-act="stReject" data-id="${esc(p.docId)}">Отклонить</button></div></div>`).join('')}</div>` : ''}
@@ -51,6 +52,8 @@ actions.stGo = (el) => {
   else if (s === 'fresh') void openFresh();
   else if (s === 'showcase') void openShowcase();
   else if (s === 'catalog') void openCatalog();
+  else if (s === 'suppliers') void openSuppliers();
+  else if (s === 'templates') void openTemplates();
 };
 actions.stSeed = async () => {
   try { const r = await sapi.seedCatalog(); toast(`Добавлено позиций: ${r.items}`, 'ok'); await loadCatalog(true); await openStockHome(); } catch (e) { toast((e as Error).message, 'error'); }
@@ -92,8 +95,13 @@ export function catalogView(): string {
   const c = ST.catalog;
   const head = `<button class="back" data-act="stHome">‹ Склад</button><div class="hdr-row"><h2 class="h disp">Каталог</h2><button class="b sm" data-act="stItemNew">+ Позиция</button></div>`;
   if (!c) return head + (ST.error ? `<div class="note-box warn">${esc(ST.error)}</div>` : '<p class="mut">Загрузка…</p>');
-  const groups = [...new Set(c.items.map((i) => i.group))];
-  return head + groups.map((g) => `<div class="sub">${esc(g || 'Без группы')}</div><div class="list">${c.items.filter((i) => i.group === g).map((i) => `<button class="it btn-it ${i.active ? '' : 'dim'}" data-act="stItemEdit" data-id="${esc(i.id)}">${tile(i)}<div><div class="t">${esc(i.name)}</div><div class="s">${esc(i.sku)}${i.unit.pack ? ` · ${esc(i.unit.pack.name)} ${i.unit.pack.size}` : ''}${i.vaseLifeDays ? ` · ${i.vaseLifeDays} дн. в вазе` : ''}${i.trackStock ? '' : ' · без учёта'}</div></div><span class="mut">${i.trackStock ? esc(qtyText(i, i.qty)) : ''}</span></button>`).join('')}</div>`).join('');
+  const row = (i: StockItemDTO) => `<button class="it btn-it ${i.active ? '' : 'dim'}" data-act="stItemEdit" data-id="${esc(i.id)}">${tile(i)}<div><div class="t">${esc(i.name)}</div><div class="s">${esc(i.sku)}${i.unit.pack ? ` · ${esc(i.unit.pack.name)} ${i.unit.pack.size}` : ''}${i.vaseLifeDays ? ` · ${i.vaseLifeDays} дн. в вазе` : ''}${i.trackStock ? '' : ' · без учёта'}${i.ikpu ? '' : ' · <span class="st-warn">нет ИКПУ</span>'}</div></div><span class="mut">${i.trackStock ? esc(qtyText(i, i.qty)) : ''}</span></button>`;
+  const live = c.items.filter((i) => i.active);
+  const archived = c.items.filter((i) => !i.active);
+  const groups = [...new Set(live.map((i) => i.group))];
+  // A4: archived items at the bottom — their receipts, bouquets and stock stay in the history
+  return head + groups.map((g) => `<div class="sub">${esc(g || 'Без группы')}</div><div class="list">${live.filter((i) => i.group === g).map(row).join('')}</div>`).join('')
+    + (archived.length ? `<div class="sub">Архив</div><p class="mut" style="margin:0 0 6px">Не видны в букете и приходе; история и остатки сохранены.</p><div class="list">${archived.map(row).join('')}</div>` : '');
 }
 
 function itemSheet(it: StockItemDTO | null) {
@@ -109,8 +117,9 @@ function itemSheet(it: StockItemDTO | null) {
       <div class="f"><label for="ciVase">Дней в вазе</label><input id="ciVase" inputmode="numeric" value="${v(it?.vaseLifeDays)}"></div>
       <div class="f"><label for="ciSell">Продать за, дней</label><input id="ciSell" inputmode="numeric" value="${v(it?.sellDays)}"></div>
       <div class="f"><label for="ciEmoji">Плитка (эмодзи)</label><input id="ciEmoji" value="${v(it?.emoji)}" maxlength="8"></div>
+      <div class="f"><label for="ciIkpu">ИКПУ<small>17 цифр, из справочника налоговой; для чека</small></label><input id="ciIkpu" inputmode="numeric" maxlength="17" value="${v(it?.ikpu)}"></div>
     </div>
-    <button class="tog" id="ciActive" aria-pressed="${it ? it.active : true}"><span>Показывать в конструкторе</span><span class="sw"></span></button>
+    <button class="tog" id="ciActive" aria-pressed="${it ? it.active : true}"><span>Показывать в букете и приходе<small>выключить — в архив: история и остатки сохранятся</small></span><span class="sw"></span></button>
     <button class="b acc full" id="ciSave">Сохранить</button>`);
   const act = sh.querySelector('#ciActive') as HTMLButtonElement;
   act.onclick = () => act.setAttribute('aria-pressed', String(act.getAttribute('aria-pressed') !== 'true'));
@@ -122,13 +131,26 @@ function itemSheet(it: StockItemDTO | null) {
       sku: val('ciSku'), name: val('ciName'), kind, group: val('ciGroup'),
       baseUnit: it?.unit.base ?? (kind === 'flower' || kind === 'greenery' ? 'stem' : 'pcs'), displayUnit: it?.unit.display ?? 'шт', displayFactor: it?.unit.factor ?? 1,
       packName: it?.unit.pack?.name ?? 'пачка', packSize: n('ciPack'), stdCost: n('ciStd'), vaseLifeDays: n('ciVase'), sellDays: n('ciSell'),
-      emoji: val('ciEmoji') || null, color: it?.color ?? null, trackStock: kind === 'service' ? false : it ? it.trackStock : true,
+      emoji: val('ciEmoji') || null, ikpu: val('ciIkpu').replace(/\s/g, '') || null, color: it?.color ?? null, trackStock: kind === 'service' ? false : it ? it.trackStock : true,
       active: act.getAttribute('aria-pressed') === 'true', ...(it ? { version: it.version } : {}),
     };
-    try {
-      if (it) await sapi.updateItem(it.id, body); else await sapi.createItem(body);
-      closeLayer(); toast('Сохранено', 'ok'); await openCatalog();
-    } catch (e) { toast((e as Error).message, 'error'); }
+    if (body.ikpu && !/^\d{17}$/.test(body.ikpu)) { toast('ИКПУ — 17 цифр', 'error'); return; }
+    const save = async () => {
+      try {
+        if (it) await sapi.updateItem(it.id, body); else await sapi.createItem(body);
+        closeLayer(); toast('Сохранено', 'ok'); await openCatalog();
+      } catch (e) { toast((e as Error).message, 'error'); }
+    };
+    // A4: archiving with stems on hand — say what happens to them, once
+    if (it && it.active && !body.active && it.trackStock && it.qty > 0) {
+      closeLayer();
+      const c = sheet(`<h4>В архив «${esc(it.name)}»?</h4><p>На складе ещё ${esc(qtyText(it, it.qty))}. В архиве их не будет видно в букете и приходе — обычно их сначала продают или списывают. Остатки и история сохранятся.</p>
+        <div class="row2"><button class="b" id="ciArchNo" style="justify-content:center">Отмена</button><button class="b danger" id="ciArchYes">В архив</button></div>`);
+      (c.querySelector('#ciArchNo') as HTMLButtonElement).onclick = () => closeLayer();
+      (c.querySelector('#ciArchYes') as HTMLButtonElement).onclick = () => void save();
+      return;
+    }
+    await save();
   };
 }
 actions.stItemNew = () => itemSheet(null);

@@ -286,6 +286,52 @@ const curl = (user, method, p, body) => fetch(BASE + p, { method, headers: { "X-
     const pend = await curl(O, "GET", "/api/owner/stock/approvals");
     check("approval: this write-off is no longer pending", Array.isArray(pend.body) && !!myWo && !pend.body.some((p) => p.docId === myWo.docId), JSON.stringify(pend.body).slice(0, 200));
 
+    // ---------- A4: suppliers, templates, ИКПУ, archive (owner) ----------
+    if (ow.q('[data-act="stHome"]')) ow.act("stHome");
+    await ow.until(() => ow.q('[data-act="stGo"][data-s="suppliers"]'));
+    ow.act("stGo", '[data-s="suppliers"]');
+    check("A4: suppliers screen", await ow.until(() => ow.text().includes("Поставщики") && ow.q('[data-act="stSupNew"]')), ow.text().slice(0, 300));
+    ow.act("stSupNew");
+    await ow.until(() => ow.q("#spName"));
+    const supName = "E2E Гулшан " + String(O).slice(-3);
+    ow.q("#spName").value = supName; ow.q("#spPhone").value = "+998901112233"; ow.q("#spSave").click();
+    check("A4: supplier added and listed", await ow.until(() => ow.text().includes(supName)), ow.text().slice(-300));
+    const supBtn = ow.qa('[data-act="stSupEdit"]').find((b) => b.textContent.includes(supName));
+    supBtn.click();
+    await ow.until(() => ow.q("#spActive"));
+    ow.q("#spActive").click(); ow.q("#spSave").click();
+    check("A4: archived supplier under «Архив»", await ow.until(() => { const t = ow.text(); return t.includes("Архив") && t.indexOf(supName) > t.indexOf("Архив"); }), ow.text().slice(-300));
+    const form = (await curl(F, "GET", "/api/stock/receipts/form")).body;
+    check("A4: archived supplier not offered in the receipt", !form.suppliers.some((x) => x.name === supName));
+    if (ow.q('[data-act="stHome"]')) ow.act("stHome");
+    await ow.until(() => ow.q('[data-act="stGo"][data-s="templates"]'));
+    ow.act("stGo", '[data-s="templates"]');
+    check("A4: templates screen lists the saved one with its uses", await ow.until(() => ow.text().includes(tplName) && /за 30 дн/.test(ow.text())), ow.text().slice(0, 400));
+    ow.qa('[data-act="stTplEdit"]').find((b) => b.textContent.includes(tplName)).click();
+    await ow.until(() => ow.q("#tpName"));
+    ow.q("#tpPrice").value = "333000"; ow.q("#tpSave").click();
+    check("A4: template price edited", await ow.until(() => ow.text().includes("333")), ow.text().slice(0, 400));
+    check("A4: florist list has the new price", ((await curl(F, "GET", "/api/stock/templates")).body.find((t) => t.name === tplName) || {}).price === 333000);
+    if (ow.q('[data-act="stHome"]')) ow.act("stHome");
+    await ow.until(() => ow.q('[data-act="stGo"][data-s="catalog"]'));
+    ow.act("stGo", '[data-s="catalog"]');
+    await ow.until(() => ow.q(`[data-act="stItemEdit"][data-id="${id("GYP")}"]`));
+    check("A4: catalog flags items without ИКПУ", ow.text().includes("нет ИКПУ"));
+    ow.act("stItemEdit", `[data-id="${id("GYP")}"]`);
+    await ow.until(() => ow.q("#ciIkpu"));
+    ow.q("#ciIkpu").value = "06031900001000000"; ow.q("#ciSave").click();
+    await ow.until(() => !ow.q("#ciIkpu"));
+    await wait(300);
+    check("A4: ИКПУ saved", (await curl(F, "GET", "/api/stock/catalog")).body.items.find((i) => i.id === id("GYP")).ikpu === "06031900001000000");
+    await ow.until(() => ow.q(`[data-act="stItemEdit"][data-id="${id("GYP")}"]`));
+    ow.act("stItemEdit", `[data-id="${id("GYP")}"]`);
+    await ow.until(() => ow.q("#ciActive"));
+    ow.q("#ciActive").click(); ow.q("#ciSave").click();
+    if (await ow.until(() => ow.q("#ciArchYes"), 1500)) ow.q("#ciArchYes").click();
+    check("A4: archived item at the bottom under «Архив»", await ow.until(() => { const t = ow.text(); return t.includes("история и остатки сохранены"); }), ow.toasts() + " // " + ow.text().slice(-300));
+    const gyp = (await curl(F, "GET", "/api/stock/catalog")).body.items.find((i) => i.id === id("GYP"));
+    check("A4: archived item keeps its stock and history", gyp.active === false && gyp.qty === (await qtyOf("GYP")));
+
     // ---------- client UI unchanged ----------
     const cl = open(C, "Гульнора");
     check("client: no stock tabs", await cl.until(() => cl.text().includes("Гульнора") || cl.q("#comb")) && !cl.q('[data-act="stTab"]') && !cl.q('[data-act="stOwnerStock"]'), cl.text().slice(0, 200));

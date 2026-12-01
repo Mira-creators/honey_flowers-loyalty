@@ -13,6 +13,7 @@ import { loadRecent } from '../staff';
 import { builderView, openBuilder } from './builder';
 import { freshView, openFresh } from './fresh';
 import { catalogView, openStockHome, stockHomeView } from './owner';
+import { suppliersView, templatesView } from './refs';
 import { receiptView } from './receipt';
 import { sapi } from './sapi';
 import { backFromSell, sellView } from './sell';
@@ -84,7 +85,7 @@ export function stockView(): string {
   const s = ST.screen;
   const body = s === 'home' ? (owner ? stockHomeView() : freshView())
     : s === 'bouquet' ? builderView() : s === 'fresh' ? freshView() : s === 'showcase' ? showcaseView()
-    : s === 'receipt' ? receiptView() : s === 'sell' ? sellView() : catalogView();
+    : s === 'receipt' ? receiptView() : s === 'sell' ? sellView() : s === 'suppliers' ? suppliersView() : s === 'templates' ? templatesView() : catalogView();
   const back = owner && (s === 'bouquet' || s === 'fresh' || s === 'showcase') ? '<button class="back" data-act="stHome">‹ Склад</button>' : '';
   return `<main class="scr st" id="scr">${back}${body}</main>`;
 }

@@ -84,6 +84,15 @@ export interface StockTemplateDTO { id: string; name: string; lines: Array<{ ite
 
 export interface StockSupplierDTO { id: string; name: string; phone: string | null }
 
+/** A4: the owner's list of suppliers (archived too) — GET /api/owner/stock/suppliers. */
+export interface OwnerSupplierDTO extends StockSupplierDTO { note: string | null; active: boolean; receipts: number; lastReceiptOn: string | null }
+/** A4: PUT /api/owner/stock/suppliers/:id. Archive = active: false (receipts keep the supplier). */
+export interface SupplierInput { name: string; phone?: string | null; note?: string | null; active?: boolean }
+/** A4: the owner's list of bouquet templates (archived too) — GET /api/owner/stock/templates. */
+export interface OwnerTemplateDTO extends StockTemplateDTO { active: boolean; uses30d: number }
+/** A4: PUT /api/owner/stock/templates/:id. */
+export interface TemplateInput { name: string; lines: Array<{ itemId: string; qty: number }>; price?: number | null; active?: boolean }
+
 /** POST /api/owner/stock/items, PUT /api/owner/stock/items/:id (with version). */
 export interface StockItemInput {
   sku: string;

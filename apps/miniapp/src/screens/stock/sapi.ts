@@ -3,6 +3,7 @@ import type {
   AssembleRequest, AssembleResultDTO, BouquetDTO, DisassembleRequest, DisassembleResultDTO, FreshnessDTO, PendingWriteoffDTO, ReceiptDetailDTO, ReceiptFormDTO, ReceiptListItemDTO,
   ReceiptPreviewDTO, ReceiptRequest, ReceiptResultDTO, SaveTemplateRequest, StockCatalogDTO, StockItemDTO, StockItemInput, StockOverviewDTO,
   StockSalePreviewDTO, StockSaleRequest, StockSaleResultDTO, StockStatusDTO, StockTemplateDTO, WriteoffRequest, WriteoffResultDTO, ApiError,
+  OwnerSupplierDTO, OwnerTemplateDTO, StockSupplierDTO, SupplierInput, TemplateInput,
 } from '@honey/contracts';
 import { getTestUser } from '../../api';
 import { tg } from '../../tg';
@@ -72,4 +73,10 @@ export const sapi = {
   seedCatalog: () => post<{ items: number }>('/api/owner/stock/catalog/seed'),
   createItem: (b: StockItemInput) => post<StockItemDTO>('/api/owner/stock/items', b),
   updateItem: (iid: string, b: StockItemInput) => req<StockItemDTO>('PUT', `/api/owner/stock/items/${id(iid)}`, b).then((r) => r.data),
+  // A4: suppliers and templates of the owner
+  ownerSuppliers: () => get<OwnerSupplierDTO[]>('/api/owner/stock/suppliers'),
+  createSupplier: (b: SupplierInput) => post<StockSupplierDTO>('/api/owner/stock/suppliers', b),
+  updateSupplier: (sid: string, b: SupplierInput) => req<OwnerSupplierDTO>('PUT', `/api/owner/stock/suppliers/${id(sid)}`, b).then((r) => r.data),
+  ownerTemplates: () => get<OwnerTemplateDTO[]>('/api/owner/stock/templates'),
+  updateTemplate: (tid: string, b: TemplateInput) => req<OwnerTemplateDTO>('PUT', `/api/owner/stock/templates/${id(tid)}`, b).then((r) => r.data),
 };

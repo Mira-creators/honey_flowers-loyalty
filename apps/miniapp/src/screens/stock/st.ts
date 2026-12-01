@@ -9,7 +9,7 @@ import { app } from '../../state';
 import { esc, fmt } from '../../ui/dom';
 import { sapi } from './sapi';
 
-export type StockScreen = 'home' | 'bouquet' | 'fresh' | 'showcase' | 'receipt' | 'sell' | 'catalog';
+export type StockScreen = 'home' | 'bouquet' | 'fresh' | 'showcase' | 'receipt' | 'sell' | 'catalog' | 'suppliers' | 'templates';
 /** Florist tabs. 'desk' = the existing cash desk. */
 export type FloristTab = 'desk' | 'bouquet' | 'fresh' | 'showcase';
 

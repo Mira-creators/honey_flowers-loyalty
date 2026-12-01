@@ -2,7 +2,7 @@
  * M1 Catalog: items + balances + FIFO ladder for the builder (ETag = stock_rev.catalog_rev.today),
  * item create/edit (owner, optimistic `version`), suppliers, templates, the starter catalog seed.
  */
-import type { StockCatalogDTO, StockItemDTO, StockItemInput, StockSupplierDTO, StockTemplateDTO } from '@honey/contracts';
+import type { OwnerSupplierDTO, OwnerTemplateDTO, StockCatalogDTO, StockItemDTO, StockItemInput, StockSupplierDTO, StockTemplateDTO } from '@honey/contracts';
 import { addDays, freshnessOf, lifeDefaultsFor, type StockConfig } from '@honey/stock';
 import { z } from 'zod';
 import type { AppContext } from '../context.js';
@@ -312,12 +312,16 @@ export const templateSchema = z.object({
   price: z.number().int().positive().max(100_000_000).nullish(),
 });
 
-export async function saveTemplate(app: AppContext, actor: Actor, input: unknown): Promise<StockTemplateDTO> {
-  const v = templateSchema.parse(input);
-  const ids = [...new Set(v.lines.map((l) => l.itemId))];
-  if (ids.length !== v.lines.length) throw new HttpError(400, 'validation', 'Позиция в шаблоне повторяется');
+async function checkTemplateLines(app: AppContext, lines: Array<{ itemId: string }>) {
+  const ids = [...new Set(lines.map((l) => l.itemId))];
+  if (ids.length !== lines.length) throw new HttpError(400, 'validation', 'Позиция в шаблоне повторяется');
   const { results } = await app.repo.db.prepare(`SELECT id FROM stock_items WHERE kind <> 'service' AND id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all<Row>();
   if (results.length !== ids.length) throw new HttpError(400, 'validation', 'В шаблоне есть неизвестная позиция');
+}
+
+export async function saveTemplate(app: AppContext, actor: Actor, input: unknown): Promise<StockTemplateDTO> {
+  const v = templateSchema.parse(input);
+  await checkTemplateLines(app, v.lines);
   const id = crypto.randomUUID();
   const now = app.now().toISOString();
   await app.repo.db
@@ -327,3 +331,56 @@ export async function saveTemplate(app: AppContext, actor: Actor, input: unknown
   return { id, name: v.name, lines: v.lines, price: v.price ?? null };
 }
 
+// ------------------------------------------------------------------ A4: owner screens for suppliers and templates
+
+/** All suppliers with how many receipts came from them — archived ones too (history keeps the supplier). */
+export async function ownerSuppliers(app: AppContext): Promise<OwnerSupplierDTO[]> {
+  const { results } = await app.repo.db
+    .prepare(
+      `SELECT s.id, s.name, s.phone, s.note, s.active,
+              (SELECT COUNT(*) FROM stock_docs d WHERE d.supplier_id = s.id AND d.kind = 'receipt' AND d.status = 'posted') AS receipts,
+              (SELECT MAX(d.doc_date) FROM stock_docs d WHERE d.supplier_id = s.id AND d.kind = 'receipt' AND d.status = 'posted') AS last_on
+         FROM stock_suppliers s ORDER BY s.active DESC, s.name LIMIT 300`,
+    )
+    .all<Row>();
+  return results.map((r) => ({ id: String(r.id), name: String(r.name), phone: strOrNull(r.phone), note: strOrNull(r.note), active: num(r.active) === 1, receipts: num(r.receipts), lastReceiptOn: strOrNull(r.last_on) }));
+}
+
+const supplierUpdateSchema = supplierSchema.extend({ active: z.boolean().default(true) });
+
+export async function updateSupplier(app: AppContext, id: string, input: unknown): Promise<OwnerSupplierDTO> {
+  const v = supplierUpdateSchema.parse(input);
+  const r = await app.repo.db
+    .prepare('UPDATE stock_suppliers SET name = ?, phone = ?, note = ?, active = ? WHERE id = ?')
+    .bind(v.name, v.phone ?? null, v.note ?? null, v.active ? 1 : 0, id)
+    .run();
+  if (!r.meta.changes) throw new HttpError(404, 'not_found', 'Поставщик не найден');
+  return (await ownerSuppliers(app)).find((s) => s.id === id)!;
+}
+
+/** All templates with how often they were used in 30 days (most used first) — archived ones too. */
+export async function ownerTemplates(app: AppContext): Promise<OwnerTemplateDTO[]> {
+  const since = new Date(app.now().getTime() - 30 * 86_400_000).toISOString();
+  const { results } = await app.repo.db
+    .prepare(
+      `SELECT t.id, t.name, t.lines, t.price_uzs, t.active,
+              (SELECT COUNT(*) FROM stock_bouquets b WHERE b.template_id = t.id AND b.created_at >= ?) AS uses
+         FROM stock_templates t ORDER BY t.active DESC, uses DESC, t.sort_order, t.name LIMIT 200`,
+    )
+    .bind(since)
+    .all<Row>();
+  return results.map((r) => ({ id: String(r.id), name: String(r.name), lines: JSON.parse(String(r.lines)) as StockTemplateDTO['lines'], price: numOrNull(r.price_uzs), active: num(r.active) === 1, uses30d: num(r.uses) }));
+}
+
+const templateUpdateSchema = templateSchema.extend({ active: z.boolean().default(true) });
+
+export async function updateTemplate(app: AppContext, id: string, input: unknown): Promise<OwnerTemplateDTO> {
+  const v = templateUpdateSchema.parse(input);
+  await checkTemplateLines(app, v.lines);
+  const r = await app.repo.db
+    .prepare('UPDATE stock_templates SET name = ?, lines = ?, price_uzs = ?, active = ?, updated_at = ? WHERE id = ?')
+    .bind(v.name, JSON.stringify(v.lines), v.price ?? null, v.active ? 1 : 0, app.now().toISOString(), id)
+    .run();
+  if (!r.meta.changes) throw new HttpError(404, 'not_found', 'Шаблон не найден');
+  return (await ownerTemplates(app)).find((t) => t.id === id)!;
+}

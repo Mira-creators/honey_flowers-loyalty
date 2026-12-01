@@ -2,7 +2,7 @@ import { addDays, mergeStockConfig } from '@honey/stock';
 import { Hono } from 'hono';
 import { requireRole, type Vars } from '../auth.js';
 import { HttpError } from '../lib/errors.js';
-import { auditStmt, createItem, createSupplier, seedCatalog, updateItem } from '../stock/catalog.js';
+import { auditStmt, createItem, createSupplier, ownerSuppliers, ownerTemplates, seedCatalog, updateItem, updateSupplier, updateTemplate } from '../stock/catalog.js';
 import { actorOf, loadConfig, requireStock, revStmt, stockConfigSchema, todayOf } from '../stock/core.js';
 import { cancelReceipt, listReceipts, viewerOf } from '../stock/receipts.js';
 import { balances, bouquetsPage, overview, writeoffsPage } from '../stock/reports.js';
@@ -72,6 +72,11 @@ ownerStockRoutes.post('/catalog/seed', async (c) => {
   return c.json(await seedCatalog(app, actorOf(c.get('caller')), cfg), 201);
 });
 ownerStockRoutes.post('/suppliers', async (c) => c.json(await createSupplier(c.get('app'), await body(c)), 201));
+// A4: suppliers and templates screens of the owner (archive = active: false, history keeps them)
+ownerStockRoutes.get('/suppliers', async (c) => c.json(await ownerSuppliers(c.get('app'))));
+ownerStockRoutes.put('/suppliers/:id', async (c) => c.json(await updateSupplier(c.get('app'), c.req.param('id'), await body(c))));
+ownerStockRoutes.get('/templates', async (c) => c.json(await ownerTemplates(c.get('app'))));
+ownerStockRoutes.put('/templates/:id', async (c) => c.json(await updateTemplate(c.get('app'), c.req.param('id'), await body(c))));
 
 ownerStockRoutes.post('/receipts/:id/cancel', async (c) => {
   const app = c.get('app');
