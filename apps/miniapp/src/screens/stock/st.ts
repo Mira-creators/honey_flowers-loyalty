@@ -90,7 +90,18 @@ export const stockOn = () => !!ST.status;
 export const money = (n: number) => `${fmt(n)} сум`;
 export const itemById = (id: string): StockItemDTO | undefined => ST.catalog?.items.find((i) => i.id === id);
 export const tile = (it: Pick<StockItemDTO, 'emoji' | 'color'>) => `<span class="st-emo" style="background:${esc(it.color ?? 'var(--c-surface2)')}">${esc(it.emoji ?? '🌼')}</span>`;
-export const qtyText = (it: StockItemDTO, q: number) => (it.unit.factor > 1 ? `${(q / it.unit.factor).toLocaleString('ru-RU', { maximumFractionDigits: 2 })} ${it.unit.display}` : `${fmt(q)} ${it.unit.display}`);
+/** UI-28: the unit word agrees with the number («1 ветка», «3 ветки», «20 веток»); шт/м/см stay as they are. */
+const UNIT_FORMS: Record<string, [string, string, string]> = { ветка: ['ветка', 'ветки', 'веток'], штука: ['штука', 'штуки', 'штук'] };
+export function unitWord(display: string, q: number): string {
+  const f = UNIT_FORMS[display];
+  if (!f) return display;
+  const n = Math.abs(Math.trunc(q)) % 100, d = n % 10;
+  if (!Number.isInteger(q)) return f[1];
+  return n > 10 && n < 20 ? f[2] : d === 1 ? f[0] : d >= 2 && d <= 4 ? f[1] : f[2];
+}
+export const qtyText = (it: StockItemDTO, q: number) => (it.unit.factor > 1
+  ? `${(q / it.unit.factor).toLocaleString('ru-RU', { maximumFractionDigits: 2 })} ${it.unit.display}`
+  : `${fmt(q)} ${unitWord(it.unit.display, q)}`);
 
 /** Catalog with ETag: a 304 keeps the cached one (≈ 4 rows read on the server). */
 export async function loadCatalog(force = false): Promise<void> {
@@ -100,6 +111,31 @@ export async function loadCatalog(force = false): Promise<void> {
 
 export function resetBuilder() {
   Object.assign(ST.builder, { qty: {}, planned: null, templateId: null, kind: 'order', price: '', priceEdited: false, short: null, undo: [], idem: newIdempotencyKey() });
+  try { localStorage.removeItem(DRAFT_KEY); } catch { /* storage off */ }
+}
+
+/**
+ * UI-25: the bouquet being assembled survives closing the app (this phone only, 24 h). The idempotency key
+ * goes with it: if «Собран» was sent just before the app closed, the repeat answers with the same bouquet.
+ */
+const DRAFT_KEY = 'honey.stock.draft';
+const DRAFT_TTL_MS = 24 * 3_600_000;
+interface Draft { v: 1; at: number; qty: Record<string, number>; planned: Record<string, number> | null; templateId: string | null; kind: 'order' | 'showcase'; price: string; priceEdited: boolean; idem: string }
+export function saveDraft() {
+  const b = ST.builder;
+  if (!b.idem) return; // not opened yet in this session: do not wipe a saved draft before it is restored
+  try {
+    if (!Object.values(b.qty).some((x) => x > 0)) { localStorage.removeItem(DRAFT_KEY); return; }
+    const d: Draft = { v: 1, at: Date.now(), qty: b.qty, planned: b.planned, templateId: b.templateId, kind: b.kind, price: b.price, priceEdited: b.priceEdited, idem: b.idem };
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(d));
+  } catch { /* storage off or full */ }
+}
+export function loadDraft(): Draft | null {
+  try {
+    const d = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? 'null') as Draft | null;
+    if (!d || d.v !== 1 || Date.now() - d.at > DRAFT_TTL_MS || typeof d.qty !== 'object') return null;
+    return d;
+  } catch { return null; }
 }
 export function resetSell(bouquets: BouquetDTO[]) {
   Object.assign(ST.sell, {

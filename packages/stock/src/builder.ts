@@ -66,3 +66,26 @@ export interface TileOrderInfo { id: string; uses30d: number }
 export function tileOrder<T extends TileOrderInfo>(items: readonly T[]): T[] {
   return items.map((it, k) => ({ it, k })).sort((a, z) => z.it.uses30d - a.it.uses30d || a.k - z.k).map((x) => x.it);
 }
+
+// UI-24: «наоми» finds «Red Naomi», «пинк» — «Pink O'Hara», «эквадор» — «(Эквадор)»: both the name and the query
+// are compared as typed and transliterated (Cyrillic → Latin, the way florists spell imported sorts).
+const CYR: Record<string, string> = {
+  а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r',
+  с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya',
+  // Uzbek Cyrillic letters, just in case
+  ў: 'o', қ: 'q', ғ: 'g', ҳ: 'h',
+};
+/** Lowercase, Cyrillic → Latin, only letters and digits. */
+export function searchKey(s: string): string {
+  let out = '';
+  for (const ch of s.toLowerCase()) out += CYR[ch] ?? ch;
+  return out.replace(/[^a-z0-9]+/g, '');
+}
+/** Does the item (name / sku) match what the florist typed? Empty query matches all. */
+export function matchesQuery(q: string, name: string, sku = ''): boolean {
+  const t = q.trim().toLowerCase();
+  if (!t) return true;
+  if (name.toLowerCase().includes(t) || sku.toLowerCase().includes(t)) return true;
+  const k = searchKey(t);
+  return k.length > 0 && (searchKey(name).includes(k) || searchKey(sku).includes(k));
+}

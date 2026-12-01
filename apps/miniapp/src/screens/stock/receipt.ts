@@ -16,7 +16,7 @@ import { esc, fmt, toast } from '../../ui/dom';
 import { openFresh } from './fresh';
 import { openStockHome } from './owner';
 import { sapi, StockErr } from './sapi';
-import { dayTxt, loadCatalog, money, render, ST, type ReceiptLineDraft } from './st';
+import { dayTxt, loadCatalog, money, qtyText, render, ST, type ReceiptLineDraft } from './st';
 
 type W = { code: string; level: 'warn' | 'stop'; lineNo?: number; message: string };
 
@@ -150,7 +150,7 @@ function lineLive(k: number, lc: ReturnType<typeof localReceipt>): string {
   if (p) {
     const diff = lastMu ? (p.unitCostMu - lastMu) / lastMu : null;
     const perCur = r.currency === 'USD' && fxNow > 0 ? ` (${(p.unitCostMu / 1000 / fxNow).toFixed(2).replace('.', ',')} $)` : '';
-    prev = `→ <b>${fmt(p.qtyBase)} ${esc(it?.unit.base === 'cm' ? 'см' : 'шт')}</b> по <b>${fmt(muSum(p.unitCostMu))} сум</b>${perCur}${p.manual ? ' ✎' : ''}${lastMu ? ` · было ${fmt(muSum(lastMu))}${diff !== null && Math.abs(diff) >= 0.005 ? ` ${diff > 0 ? '▲' : '▼'}${Math.round(Math.abs(diff) * 100)}%` : ''}` : ''}`;
+    prev = `→ <b>${esc(it ? qtyText(it, p.qtyBase) : fmt(p.qtyBase))}</b> по <b>${fmt(muSum(p.unitCostMu))} сум</b>${perCur}${p.manual ? ' ✎' : ''}${lastMu ? ` · было ${fmt(muSum(lastMu))}${diff !== null && Math.abs(diff) >= 0.005 ? ` ${diff > 0 ? '▲' : '▼'}${Math.round(Math.abs(diff) * 100)}%` : ''}` : ''}`;
   }
   return `<div class="s st-rprev">${prev}</div>${ws.map(wBox).join('')}`;
 }

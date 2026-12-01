@@ -19,7 +19,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
 const check = (name, ok, extra = "") => { results.push([ok ? "PASS" : "FAIL", name, ok ? "" : String(extra).slice(0, 300)]); };
 
-function open(testUser, name) {
+/** `storage`: localStorage of «the same phone» (UI-25: reopening the app). */
+function open(testUser, name, storage = {}) {
   const errors = [];
   const dom = new JSDOM(html, { url: `${BASE}/?testUser=${testUser}&testName=${encodeURIComponent(name)}&testKey=${encodeURIComponent(KEY)}`, runScripts: "outside-only", pretendToBeVisual: true });
   const w = dom.window;
@@ -29,6 +30,7 @@ function open(testUser, name) {
   w.structuredClone = structuredClone;
   w.crypto.randomUUID = () => randomUUID();
   w.addEventListener("error", (e) => errors.push(e.message));
+  for (const [k2, v2] of Object.entries(storage)) w.localStorage.setItem(k2, v2);
   w.eval(js.replace(/import\.meta/g, "({})"));
   const d = w.document;
   return {
@@ -142,8 +144,14 @@ const curl = (user, method, p, body) => fetch(BASE + p, { method, headers: { "X-
     check("builder: live cost > 0", /\d/.test(costTxt) && !/^0\s/.test(costTxt), costTxt);
     check("UI-7: shares hidden in the compact panel", !fl.q(".st-bar"));
     fl.act("stMoreSum"); await wait(20);
-    check("builder: cost shares vs 33 % / 25 % (details)", fl.text().includes("/ 33%") && fl.text().includes("/ 25%"), fl.text().slice(-400));
+    check("UI-34: shares say what they are (доля цены, норма ≤ 33 % / 25 %)", fl.text().includes("цены · норма ≤ 33%") && fl.text().includes("Из них цветы") && fl.text().includes("норма ≤ 25%"), fl.text().slice(-400));
     fl.act("stMoreSum"); await wait(20);
+    // UI-34: a price at the cost is flagged before «Собран»
+    const costNow = Number((fl.q("#stCost")?.textContent || "").replace(/\D/g, ""));
+    fl.type("#stPrice", String(costNow + 1000)); await wait(20);
+    check("UI-34: price ≈ cost → «почти равна себестоимости»", /почти равна себестоимости/.test(fl.q('[data-lowprice]')?.textContent || ""), fl.q("#stSum")?.textContent);
+    fl.type("#stPrice", ""); await wait(20);
+    check("UI-34: empty price = suggested, no warning", !fl.q("[data-lowprice]"));
     fl.act("stAssemble");
     check("builder: assembled → sale screen", await fl.until(() => fl.text().includes("Продать букет №")), fl.toasts() || fl.text().slice(0, 300));
 
@@ -184,6 +192,19 @@ const curl = (user, method, p, body) => fetch(BASE + p, { method, headers: { "X-
     const o1 = order(); fl.act("stAdd", `[data-id="${fl.qa(".st-tile")[5]?.dataset.item}"]`); await wait(20);
     check("A1: tile order stable after adding", order() === o1);
     fl.act("stClear"); await wait(20);
+    // UI-24: Russian spelling finds Latin sorts
+    fl.type("#stQ", "наоми"); await wait(30);
+    check("UI-24: «наоми» finds Red Naomi", !!fl.q(`[data-item="${id("RN60")}"]`) && !fl.text().includes("Ничего не найдено"), fl.qa(".st-tile").map((t) => t.textContent.trim().slice(0, 30)).join(" | "));
+    fl.act("stQClear"); await wait(20);
+    // UI-25: the draft survives closing the app (same phone = same localStorage)
+    fl.act("stAdd", `[data-id="${id("EUC")}"]`); await wait(20);
+    fl.act("stAdd", `[data-id="${id("KRF")}"]`); await wait(20);
+    const sameDevice = Object.fromEntries(Object.keys(fl.w.localStorage).map((k2) => [k2, fl.w.localStorage.getItem(k2)]));
+    const fl2 = open(F, "Дилноза", sameDevice);
+    check("UI-25: reopened app restores the bouquet draft", await fl2.until(() => fl2.q(`[data-act="stQty"][data-id="${id("EUC")}"]`)?.textContent === "1" && fl2.q(`[data-act="stQty"][data-id="${id("KRF")}"]`)?.textContent === "1"), fl2.toasts() + " // " + fl2.text().slice(0, 200));
+    check("UI-25: florist is told the draft is back", fl2.toasts().includes("Черновик букета восстановлен"), fl2.toasts());
+    fl.act("stClear"); await wait(20);
+    check("UI-25: clearing the bouquet drops the draft", !fl.w.localStorage.getItem("honey.stock.draft"));
     // «не хватает» on the tile and in the totals, before the server is asked
     const euwNow = await qtyOf("EUW");
     fl.act("stQty", `[data-id="${id("EUW")}"]`); await fl.until(() => fl.q("#stQtyIn"));

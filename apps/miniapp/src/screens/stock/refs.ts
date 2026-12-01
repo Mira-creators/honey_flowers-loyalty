@@ -7,7 +7,7 @@ import type { OwnerSupplierDTO, OwnerTemplateDTO } from '@honey/contracts';
 import { actions, S } from '../../state';
 import { closeLayer, esc, fmt, sheet, toast } from '../../ui/dom';
 import { sapi } from './sapi';
-import { dayTxt, itemById, loadCatalog, money, render, ST } from './st';
+import { dayTxt, itemById, loadCatalog, money, qtyText, render, ST } from './st';
 
 export const REFS = { suppliers: [] as OwnerSupplierDTO[], templates: [] as OwnerTemplateDTO[] };
 
@@ -38,7 +38,7 @@ export function suppliersView(): string {
 
 export function templatesView(): string {
   const xs = REFS.templates;
-  const comp = (t: OwnerTemplateDTO) => t.lines.map((l) => `${esc(itemById(l.itemId)?.name ?? '?')} × ${fmt(l.qty)}`).join(', ');
+  const comp = (t: OwnerTemplateDTO) => t.lines.map((l) => { const it = itemById(l.itemId); return `${esc(it?.name ?? '?')} · ${esc(it ? qtyText(it, l.qty) : fmt(l.qty))}`; }).join(', ');
   const row = (t: OwnerTemplateDTO) => `<button class="it btn-it ${t.active ? '' : 'dim'}" data-act="stTplEdit" data-id="${esc(t.id)}"><div class="ic">💐</div><div><div class="t">${esc(t.name)}</div><div class="s">${comp(t)}</div></div><span class="mut">${t.price ? esc(money(t.price)) : ''}${t.uses30d ? `<br><small>${t.uses30d} за 30 дн.</small>` : ''}</span></button>`;
   const on = xs.filter((t) => t.active), off = xs.filter((t) => !t.active);
   return head('Шаблоны букетов', '') + err()

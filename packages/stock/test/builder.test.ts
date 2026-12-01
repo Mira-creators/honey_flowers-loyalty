@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { popUndo, pushUndo, QTY_PRESETS, shortageOf, tileOrder, UNDO_LIMIT, type BuilderSnapshot } from '../src/index.js';
+import { matchesQuery, searchKey, popUndo, pushUndo, QTY_PRESETS, shortageOf, tileOrder, UNDO_LIMIT, type BuilderSnapshot } from '../src/index.js';
 
 const snap = (qty: Record<string, number>, over: Partial<BuilderSnapshot> = {}): BuilderSnapshot => ({ qty, planned: null, templateId: null, price: '', priceEdited: false, ...over });
 
@@ -79,5 +79,20 @@ describe('shortageOf uses the server «available» (audit CODE-11)', () => {
   });
   it('falls back to max(0, qty) without «available»', () => {
     expect(shortageOf({ a: 9 }, [{ id: 'a', name: 'Роза', qty: 7, trackStock: true }], 'block').mode).toBe('blocked');
+  });
+});
+
+describe('UI-24: search by Russian spelling', () => {
+  it('Cyrillic query finds Latin sorts and the other way', () => {
+    expect(matchesQuery('наоми', 'Роза Red Naomi 60 см (Эквадор)')).toBe(true);
+    expect(matchesQuery('ред на', 'Роза Red Naomi 60 см (Эквадор)')).toBe(true);
+    expect(matchesQuery('пинк', "Роза пионовидная Pink O'Hara")).toBe(true);
+    expect(matchesQuery('эквадор', 'Роза Red Naomi 60 см (Эквадор)')).toBe(true);
+    expect(matchesQuery('rn60', 'Роза', 'RN60')).toBe(true);
+    expect(matchesQuery('эвкалипт', 'Эвкалипт Цинерея')).toBe(true);
+    expect(matchesQuery('evkalipt', 'Эвкалипт Цинерея')).toBe(true);
+    expect(matchesQuery('тюльпан', 'Роза Red Naomi')).toBe(false);
+    expect(matchesQuery('  ', 'что угодно')).toBe(true);
+    expect(searchKey('Pink O\'Hara')).toBe('pinkohara');
   });
 });

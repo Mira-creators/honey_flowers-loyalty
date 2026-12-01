@@ -4,18 +4,27 @@
  * the totals, undo of the last action, a template from the current composition or from a sold bouquet.
  */
 import type { AssembleResultDTO, StockShortDetails } from '@honey/contracts';
-import { popUndo, pushUndo, QTY_PRESETS, snapshotOf, tileOrder } from '@honey/stock';
+import { matchesQuery, popUndo, pushUndo, QTY_PRESETS, snapshotOf, tileOrder } from '@honey/stock';
 import { actions, inputs } from '../../state';
 import { tg } from '../../tg';
 import { newIdempotencyKey } from '../../api';
 import { closeLayer, esc, fmt, sheet, toast } from '../../ui/dom';
 import { sapi, StockErr } from './sapi';
 import { refreshSalePreview } from './sell'; // used at call time only (sell imports this module too)
-import { builderCost, itemById, loadCatalog, money, pctTxt, qtyText, render, resetBuilder, resetSell, ST, tile } from './st';
+import { builderCost, itemById, loadCatalog, loadDraft, money, pctTxt, qtyText, render, resetBuilder, resetSell, saveDraft, ST, tile } from './st';
 
 export async function openBuilder() {
   ST.screen = 'bouquet';
-  if (!ST.builder.idem) resetBuilder();
+  if (!ST.builder.idem) {
+    const draft = loadDraft();
+    resetBuilder();
+    if (draft) {
+      const { v: _v, at: _at, ...rest } = draft;
+      Object.assign(ST.builder, rest);
+      saveDraft();
+      toast('Черновик букета восстановлен', 'info');
+    }
+  }
   render();
   try {
     await loadCatalog();
@@ -29,15 +38,15 @@ const LEVEL_CLASS = { good: 'st-good', warn: 'st-warn', bad: 'st-bad' } as const
 const LEVEL_ICON = { good: '🟢', warn: '🟡', bad: '🔴' } as const;
 
 export function builderView(): string {
+  saveDraft(); // UI-25: every change of the bouquet re-renders this view — keep the draft in step
   const c = ST.catalog;
   if (!c) return `<h2 class="h disp">Новый букет</h2>${ST.error ? `<div class="note-box warn">${esc(ST.error)}</div>` : '<p class="mut">Загрузка каталога…</p>'}`;
   const b = ST.builder;
   const items = c.items.filter((i) => i.active && i.kind !== 'service');
   if (!items.length) return `<h2 class="h disp">Новый букет</h2><div class="empty"><p class="mut">Каталог пуст. Владелец может заполнить его примером во вкладке «Склад».</p></div>`;
   const groups = [...new Set(items.map((i) => i.group))];
-  const q = b.q.trim().toLowerCase();
   // most used first (30 days), then catalog order; never reordered by the composition (tiles stay under the finger)
-  const shown = tileOrder(items.filter((i) => (!b.group || i.group === b.group) && (!q || i.name.toLowerCase().includes(q) || i.sku.toLowerCase().includes(q))));
+  const shown = tileOrder(items.filter((i) => (!b.group || i.group === b.group) && matchesQuery(b.q, i.name, i.sku)));
   const cost = builderCost()!;
   const n = Object.values(b.qty).reduce((a, x) => a + (x > 0 ? 1 : 0), 0);
   const pricing = c.config.pricing;
@@ -58,10 +67,11 @@ export function builderView(): string {
     </div>`;
   }).join('');
   const bar = (label: string, share: number, target: number, level: 'good' | 'warn' | 'bad') =>
-    `<div class="st-bar"><span>${label}</span><div class="st-track"><i class="${LEVEL_CLASS[level]}" style="width:${Math.min(100, share * 100 / Math.max(target * 2, 1) * 100).toFixed(1)}%"></i><b style="left:50%"></b></div><span class="${LEVEL_CLASS[level]}">${pctTxt(share)} / ${target}% ${LEVEL_ICON[level]}</span></div>`;
+    // UI-34: say what the bar is — «доля в цене» and the shop's limit, not two bare percentages
+    `<div class="st-bar"><span>${label}</span><div class="st-track"><i class="${LEVEL_CLASS[level]}" style="width:${Math.min(100, share * 100 / Math.max(target * 2, 1) * 100).toFixed(1)}%"></i><b style="left:50%"></b></div><span class="${LEVEL_CLASS[level]}">${pctTxt(share)} цены · норма ≤ ${target}% ${LEVEL_ICON[level]}</span></div>`;
   const comp = Object.entries(b.qty).filter(([, x]) => x > 0).map(([id, x]) => {
     const it = itemById(id);
-    return `<button class="st-comp-i ${missing.has(id) ? 'short' : ''}" data-act="stQty" data-id="${esc(id)}">${esc(it?.name ?? '?')} × ${fmt(x)}</button>`;
+    return `<button class="st-comp-i ${missing.has(id) ? 'short' : ''}" data-act="stQty" data-id="${esc(id)}">${esc(it?.name ?? '?')} · ${esc(it ? qtyText(it, x) : fmt(x))}</button>`;
   }).join('');
   const sh = cost.shortage;
   const shortNote = sh.mode === 'ok' ? ''
@@ -81,12 +91,13 @@ export function builderView(): string {
         <span class="st-price"><input id="stPrice" data-input="stPrice" inputmode="numeric" maxlength="9" value="${esc(b.priceEdited ? b.price : '')}" placeholder="${esc(cost.suggested ? fmt(cost.suggested) : 'цена')}" aria-label="Цена букета, по умолчанию рекомендованная" ${pricing.priceMode === 'fixed' ? 'disabled' : ''}></span>
         <button class="st-more" data-act="stMoreSum" aria-expanded="${b.more}" aria-label="${b.more ? 'Свернуть' : 'Подробнее: маржа, доли, шаблон'}"><span class="${LEVEL_CLASS[cost.costLevel]}">${LEVEL_ICON[cost.costLevel]}</span> ${b.more ? '▾' : '▴'}</button>
       </div>
+      <div id="stLowPrice">${lowPriceHtml(n, cost.price, cost.cost.costUzs)}</div>
       ${sh.mode === 'ok' ? '' : b.more ? shortNote : `<button class="st-short1 ${sh.mode === 'blocked' ? 'st-bad' : 'st-warn'}" data-act="stMoreSum" data-short="${sh.mode}">⚠ Не хватает: ${sh.lines.map((l) => `${esc(l.name)} −${fmt(l.missing)}`).join(', ')} — ${sh.mode === 'blocked' ? 'собрать нельзя' : 'в минус'}</button>`}
       ${b.more ? `<div class="st-details">
         <div class="st-row"><span>Рекомендуем</span><b>${money(cost.suggested)}</b></div>
         <div class="st-row"><span>Маржа</span><b>${fmt(cost.price - cost.cost.costUzs)}</b></div>
-        ${bar('Себест.', cost.costShare, pricing.targets.costShare, cost.costLevel)}
-        ${bar('Цветы', cost.flowersShare, pricing.targets.flowersShare, cost.flowersLevel)}
+        ${bar('Себестоимость', cost.costShare, pricing.targets.costShare, cost.costLevel)}
+        ${bar('Из них цветы', cost.flowersShare, pricing.targets.flowersShare, cost.flowersLevel)}
         ${n ? '<button class="link" data-act="stSaveTpl">Сохранить состав как шаблон</button>' : ''}
       </div>` : ''}
       <div class="st-go">
@@ -94,6 +105,12 @@ export function builderView(): string {
         <button class="b acc big" data-act="stAssemble" ${!n || ST.busy || sh.mode === 'blocked' ? 'disabled' : ''}>${ST.busy ? 'Сохраняем…' : b.kind === 'order' ? 'Собран → продать' : 'Собран → витрина'}</button>
       </div>
     </div>`;
+}
+
+/** UI-34: a price at (or under) the cost is flagged — easy to type 400 000 for a 398 000 bouquet. */
+function lowPriceHtml(n: number, price: number, cost: number): string {
+  if (!n || !(price > 0) || price >= cost * 1.1) return '';
+  return `<div class="st-short1 st-bad" data-lowprice="1">⚠ Цена ${price < cost ? 'ниже' : 'почти равна'} себестоимости: маржа ${fmt(price - cost)} сум</div>`;
 }
 
 /** Remember the state before an action, so «Отменить» can bring it back. */
@@ -178,6 +195,8 @@ inputs.stPrice = (el) => {
   const c = builderCost();
   const small = el.parentElement?.querySelector('small');
   if (c && small) small.textContent = `маржа ${fmt(c.price - c.cost.costUzs)}`;
+  const low = document.getElementById('stLowPrice');
+  if (c && low) low.innerHTML = lowPriceHtml(Object.values(ST.builder.qty).filter((x) => x > 0).length, c.price, c.cost.costUzs);
 };
 actions.stTpl = (el) => {
   const t = ST.templates.find((x) => x.id === el.dataset.id);
