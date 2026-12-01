@@ -47,6 +47,18 @@ const RECEIPT_LINES: Array<[string, number]> = [
   ['RN60', 4], ['LR40', 2], ['FR50', 1], ['EUW', 2], ['EUC', 2], ['PIS', 1], ['GYP', 1], ['TLR', 1], ['CHB', 1], ['ALS', 1], ['PB50', 1], ['LP40', 1], ['EX70', 1], ['RUS', 1], ['SAL', 1],
 ];
 const SUPPLY_LINES: Array<[string, number]> = [['KRF', 1], ['MAT', 1], ['RIB', 1], ['BOX', 1], ['CRD', 1]];
+/** HF-006: bouquets per day through the system (2–5, see the day loop) and how many days a receipt covers. */
+const BOUQUETS_PER_DAY = 3.5;
+const COVER_DAYS = 4.5;
+/** Expected use per day of every sku, from the recipe weights — receipts bring what will be sold, not a fixed pile. */
+const DAILY_USE: Map<string, number> = (() => {
+  const totalW = RECIPES.reduce((a, r) => a + r.w, 0);
+  const m = new Map<string, number>();
+  for (const r of RECIPES) for (const [sku, q] of r.lines) m.set(sku, (m.get(sku) ?? 0) + (r.w / totalW) * q * BOUQUETS_PER_DAY);
+  return m;
+})();
+/** HF-006: what is left on the showcase at the demo (3–5 bouquets). */
+const SHOWCASE_AT_DEMO = 4;
 
 function pickWeighted<T extends { w: number }>(rng: () => number, xs: T[]): T {
   const total = xs.reduce((a, x) => a + x.w, 0);
@@ -71,6 +83,9 @@ export async function seedStockDemoChunk(app: AppContext, chunk: number, anchorM
   if (chunk === 0) await seedCatalog(app, null, cfg, true);
 
   const days = Array.from({ length: STOCK_DEMO_CHUNK_DAYS }, (_, k) => addDays(firstDay, chunk * STOCK_DEMO_CHUNK_DAYS + k));
+  // the last simulated day: today if the demo is made after 9:00, otherwise yesterday (the loop below stops the same way)
+  const nineToday = new Date(Date.parse(`${anchorDay}T00:00:00Z`) - 5 * 3_600_000 + 9 * 3_600_000).toISOString();
+  const lastSimDay = new Date(anchorMs).toISOString() >= nineToday ? anchorDay : addDays(anchorDay, -1);
   const fromIso = new Date(Date.parse(`${days[0]}T00:00:00Z`) - 5 * 3_600_000).toISOString();
   const toIso = new Date(Date.parse(`${addDays(days.at(-1)!, 1)}T00:00:00Z`) - 5 * 3_600_000).toISOString();
   const [items, lots, nums, purchases, openB, sup] = await db.batch<Row>([
@@ -161,9 +176,18 @@ export async function seedStockDemoChunk(app: AppContext, chunk: number, anchorM
       const usd = rcpt % 3 === 1;
       const total = rcpt % 3 === 2;
       const fxX100 = usd ? 1_280_000 + Math.floor(rng() * 15_000) : null;
-      const fl = RECEIPT_LINES.filter((_x, k) => k < 5 || rng() < 0.4).concat(dayIdx % 6 === 0 ? SUPPLY_LINES : []);
+      // HF-006: bring what the next days will use minus what is still fresh on the shelf (in whole packs)
+      const fresh = (itemId: string) => open.reduce((a, l) => a + (l.itemId === itemId && l.qty > 0 && (!l.sellBy || l.sellBy >= day) ? l.qty : 0), 0);
+      const fl: Array<[string, number]> = [];
+      for (const [sku] of [...RECEIPT_LINES, ...SUPPLY_LINES]) {
+        const it = bySku.get(sku);
+        if (!it || !it.track) continue;
+        const need = (DAILY_USE.get(sku) ?? 0) * COVER_DAYS * (0.9 + rng() * 0.25) - fresh(it.id);
+        if (need <= 0) continue;
+        fl.push([sku, it.pack ? Math.ceil(need / it.pack) : Math.ceil(need)]);
+      }
       const infos = new Map<string, ReceiptItemInfo>();
-      const reqLines = fl.map(([sku, packs]) => bySku.get(sku)).filter((it): it is Item => !!it && it.track).map((it) => {
+      const reqLines = fl.map(([sku]) => bySku.get(sku)!).map((it) => {
         const pk = fl.find(([s]) => s === it.sku)![1];
         infos.set(it.id, { id: it.id, name: it.name, kind: it.kind, packSize: it.pack, trackStock: true, lastCostMu: lastCost.get(it.id)?.c ?? it.last, stdCostMu: it.std });
         const unitUzs = (it.std / 1000) * (0.85 + rng() * 0.3);
@@ -196,6 +220,7 @@ export async function seedStockDemoChunk(app: AppContext, chunk: number, anchorM
     // ---- showcase leftovers from earlier days: sell (60 %) or disassemble when 2+ days old
     for (const b of showcase.splice(0)) {
       const age = Math.round((Date.parse(atOf(10)) - Date.parse(b.at)) / 86_400_000);
+      if (day === lastSimDay && age < 2) { showcase.push(b); continue; }
       if (rng() < 0.6) { sellBouquet(b.id, b.price, b.cost, atOf(11 + Math.floor(rng() * 6), Math.floor(rng() * 60)), day); continue; }
       if (age >= 2 && b.taken.length) {
         const at = atOf(10, 15);
@@ -211,7 +236,7 @@ export async function seedStockDemoChunk(app: AppContext, chunk: number, anchorM
       } else showcase.push(b);
     }
     // ---- bouquets of the day: 2–5 through the system, 10:00–20:00 (keeps the demo inside the write budget)
-    const n = 2 + Math.floor(rng() * 4);
+    const n = day === lastSimDay ? Math.max(SHOWCASE_AT_DEMO + 1, 2 + Math.floor(rng() * 4)) : 2 + Math.floor(rng() * 4);
     for (let k = 0; k < n; k++) {
       const recipe = pickWeighted(rng, RECIPES);
       const at = atOf(10 + Math.floor((k * 10) / n), Math.floor(rng() * 50));
@@ -252,8 +277,8 @@ export async function seedStockDemoChunk(app: AppContext, chunk: number, anchorM
       const cost = bouquetCost(costLines);
       const suggested = suggestPrice(costLines, cfg.pricing);
       const price = Math.max(suggested - (rng() < 0.3 ? 20_000 : 0), 5_000);
-      // the last demo day always leaves something on the showcase
-      const isShow = rng() < (recipe.showcase ?? 0.15) || (dayIdx === STOCK_DEMO_DAYS - 1 && k < 2);
+      // HF-006: the last day fills the showcase up to SHOWCASE_AT_DEMO bouquets, earlier days — by the recipe's chance
+      const isShow = day === lastSimDay ? showcase.length < SHOWCASE_AT_DEMO : rng() < (recipe.showcase ?? 0.15);
       docs.push({ id: docId, kind: 'assembly', number: nextNo('assembly'), status: 'posted', doc_date: day, key: key('assembly', day, out.bouquets), actor, role: 'florist', supplier: null, currency: 'UZS', fx: null, mode: null, total: null, approval: 'none', approved_by: null, approved_at: null, note: null, at, value: 0 });
       addMoves(docId, day, actor, at, ms);
       lines.push(...lineRows.map((r) => ({ ...r, iq: null, iu: null, ip: null, per: null, ref: null, man: 0, uc: null, lm: null, rm: 0, lot: null, qp: null, reason: null })));
@@ -262,22 +287,51 @@ export async function seedStockDemoChunk(app: AppContext, chunk: number, anchorM
       if (isShow) showcase.push({ id: bId, at, price, cost: cost.costUzs, docId, taken });
       else sellBouquet(bId, price, cost.costUzs, new Date(Date.parse(at) + 6 * 60_000).toISOString(), day);
     }
-    // ---- write-offs: wilted stems from overdue lots every third day; one big pending at the end
-    if (dayIdx % 3 === 2 || dayIdx === STOCK_DEMO_DAYS - 1) {
+    // ---- write-offs (HF-006): every third evening the wilted stems of all overdue lots go out (an ordinary shop
+    // does it at closing); on the last day — one big «повреждено» waiting for the owner, overdue lots stay ≤ 2 days old
+    const last = day === lastSimDay;
+    const wiltOut = (keep: number) => {
+      // the overdue lots go out whole; `keep` cheapest stay — the demo shows a little «просрочено»
+      // on the last day: everything that is overdue on the day the demo is looked at (may be tomorrow morning)
+      const cutoff = last ? anchorDay : day;
+      const all = open.filter((l) => l.qty > 0 && l.sellBy && l.sellBy < cutoff).sort((a, z) => a.qty * a.unitCostMu - z.qty * z.unitCostMu);
+      // kept: up to `keep` small leftovers (under 60 000 сум each) — a few stems, not a bucket
+      const kept = new Set(all.filter((l) => muToUzs(l.qty * l.unitCostMu) < 60_000).slice(0, keep).map((l) => l.id));
+      const over = all.filter((l) => !kept.has(l.id));
+      if (!over.length) return;
+      const at = atOf(19, 15);
+      const actor = demoStaffId(staff[0]!.j);
+      const ms: Parameters<typeof addMoves>[4] = over.map((l, k) => ({ l: k + 1, i: l.itemId, o: l.id, q: -l.qty, v: -l.qty * l.unitCostMu, r: 'writeoff_wilt' }));
+      for (const l of over) l.qty = 0;
+      const value = ms.reduce((a, m) => a + Math.abs(m.v), 0);
+      const big = muToUzs(value) >= cfg.writeoffApprovalUzs;
+      const docId = doc({ kind: 'writeoff', day, at, actor, role: 'florist', n: dayIdx * 10 + 1, approval: big ? 'approved' : 'none', approved_by: big ? owner : null, approved_at: big ? at : null });
+      addMoves(docId, day, actor, at, ms);
+      ms.forEach((m, k) => lines.push({ d: docId, n: k + 1, i: m.i, q: -m.q, iq: null, iu: null, ip: null, per: null, ref: null, man: 0, val: null, uc: null, lm: null, rm: 0, lot: m.o, qp: null, reason: m.r }));
+      out.writeoffs++;
+    };
+    if (dayIdx % 2 === 1 || last) wiltOut(last ? 2 : 0);
+    if (last) {
       const at = atOf(19, 30);
       const actor = demoStaffId(staff[0]!.j);
-      const overdue = open.filter((l) => l.qty > 0 && l.sellBy && l.sellBy < day).slice(0, 3);
-      const big = dayIdx === STOCK_DEMO_DAYS - 1;
       const ms: Parameters<typeof addMoves>[4] = [];
-      overdue.forEach((l, k) => {
-        const q = big ? l.qty : Math.min(l.qty, 2 + Math.floor(rng() * 5));
-        l.qty -= q;
-        ms.push({ l: k + 1, i: l.itemId, o: l.id, q: -q, v: -q * l.unitCostMu, r: k === 1 && !big ? 'writeoff_damage' : 'writeoff_wilt' });
-      });
+      {
+        // stems damaged in delivery: from the freshest flower lots, a bit over the approval threshold
+        const target = cfg.writeoffApprovalUzs * 1000 * 1.15;
+        let v = 0;
+        const fresh = open.filter((l) => l.qty > 0 && l.sellBy && l.sellBy >= day).sort((a, z) => z.unitCostMu * z.qty - a.unitCostMu * a.qty);
+        for (const l of fresh) {
+          if (v >= target) break;
+          const q = Math.min(l.qty, Math.ceil((target - v) / l.unitCostMu));
+          ms.push({ l: ms.length + 1, i: l.itemId, o: l.id, q: -q, v: -q * l.unitCostMu, r: 'writeoff_damage' });
+          l.qty -= q;
+          v += q * l.unitCostMu;
+        }
+      }
       if (ms.length) {
         const value = ms.reduce((a, m) => a + Math.abs(m.v), 0);
         const pending = muToUzs(value) >= cfg.writeoffApprovalUzs;
-        const docId = doc({ kind: 'writeoff', day, at, actor, role: 'florist', n: dayIdx, approval: pending ? (big ? 'pending' : 'approved') : 'none', approved_by: pending && !big ? owner : null, approved_at: pending && !big ? at : null });
+        const docId = doc({ kind: 'writeoff', day, at, actor, role: 'florist', n: dayIdx, approval: pending ? (last ? 'pending' : 'approved') : 'none', approved_by: pending && !last ? owner : null, approved_at: pending && !last ? at : null, note: last ? 'Помяли при доставке' : null });
         addMoves(docId, day, actor, at, ms);
         ms.forEach((m, k) => lines.push({ d: docId, n: k + 1, i: m.i, q: -m.q, iq: null, iu: null, ip: null, per: null, ref: null, man: 0, val: null, uc: null, lm: null, rm: 0, lot: m.o, qp: null, reason: m.r }));
         out.writeoffs++;
