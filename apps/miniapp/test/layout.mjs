@@ -3,6 +3,7 @@
 //   HF-002  the 🧪 test button is not over the header (level badge, «+ Приход», role label) and not over the tabs
 //   HF-007  every tap target on B screens is at least 44×44 (UI-17)
 //   HF-003  till: after typing the amount, the total and «Начислить» are visible without scrolling, above the tabs
+//   B3      a usual sale (300 000) takes ≤ 5 taps: scan, 3 · 00 · 000, «Начислить»
 //   HF-004  rules: dropdown values fit their box; the save bar covers no field when one is focused
 //
 // Needs a local worker (npm run dev) and playwright-core (npm i --no-save playwright-core).
@@ -107,7 +108,15 @@ for (const size of Object.keys(SIZES)) {
     // HF-003: client found → amount typed → the total and the button are on screen, above the tabs
     if (code) {
       await page.fill('#q', code); await page.click('[data-act="search"]'); await page.waitForTimeout(900);
-      for (const k of ['3', '0', '0', '000']) await page.click(`[data-act="key"][data-k="${k}"]`);
+      // B3 tap count for a usual sale of 300 000: [scan QR — 1] + «3» «00» «000» + «Начислить» = 5
+      const hidden = await page.evaluate(() => {
+        const foot = document.querySelector('.till-foot')?.getBoundingClientRect();
+        const limit = foot ? foot.top : innerHeight;
+        return [...document.querySelectorAll('.pad button, .amount-row .erase')].filter((k) => { const r = k.getBoundingClientRect(); return r.top < 0 || r.bottom > limit + 0.5; }).map((k) => k.textContent);
+      });
+      check(`B3 ${size} till: the whole keypad is visible above the total, no scrolling`, hidden.length === 0, `hidden: ${hidden.join(' ')}`);
+      let taps = 1; // the QR scan (in a browser we search by the card code instead)
+      for (const k of ['3', '00', '000']) { await page.click(`[data-act="key"][data-k="${k}"]`); taps++; }
       await page.waitForTimeout(900);
       const r = await page.evaluate(() => {
         const b = document.querySelector('[data-act="charge"]')?.getBoundingClientRect();
@@ -119,6 +128,11 @@ for (const size of Object.keys(SIZES)) {
       check(`HF-003 ${size} till: the total is visible too`, !!r && r.calcTop >= 0 && /К оплате/.test(r.calcText), r?.calcText?.slice(0, 60));
       check(`HF-003 ${size} till: the button is ready`, !!r && r.enabled);
       await tapTargets(page, `${size} florist till with client`);
+      const shown = await page.textContent('.amount-disp');
+      check(`B3 ${size} till: «3 · 00 · 000» = 300 000`, /300\s000/.test(shown ?? ''), shown);
+      await page.click('[data-act="charge"]'); taps++;
+      const done = await page.waitForSelector('[data-act="nextBuy"]', { timeout: 6000 }).then(() => true).catch(() => false);
+      check(`B3 ${size} till: a usual sale in ≤ 5 taps (measured ${taps})`, taps <= 5 && done, `taps ${taps}, result screen ${done}`);
     }
     for (const tab of ['stock', 'fresh']) {
       const t = await page.$(`nav.tabs [data-tab="${tab}"]`);

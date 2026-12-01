@@ -121,7 +121,7 @@ input:disabled { opacity: .55; }
 .note-box.warn { color: var(--c-bad); }
 
 /* staff */
-.staff-head { display: flex; justify-content: flex-end; margin-bottom: var(--sp-1); }
+.staff-head { display: flex; justify-content: flex-end; align-items: center; margin-bottom: var(--sp-1); }
 .pill { font-size: var(--fs-2xs); font-weight: 700; padding: var(--sp-1) var(--sp-2h); border-radius: var(--r-pill); background: var(--c-surface2); color: var(--c-muted); }
 .search { display: grid; grid-template-columns: 1fr 52px; gap: var(--sp-2); margin-top: var(--sp-3); }
 .search .b { justify-content: center; padding: 0; }

@@ -175,3 +175,21 @@ input:focus, select:focus, textarea:focus { border-color: var(--c-focus); outlin
 /* UI-36: route arrows between honeycomb cells */
 #comb .c-route { fill: none; stroke: var(--c-muted); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; opacity: .75; }
 #comb .c-route.done { stroke: var(--c-accent-deep); opacity: .9; }
+
+/* ---------- B3: касса — сумма со «стереть» в одной строке, клавиши 00 и 000 ---------- */
+.amount-row { display: flex; align-items: center; gap: var(--sp-2); }
+.amount-row .amount-disp { flex: 1; min-width: 0; }
+.amount-row .erase { flex: none; width: var(--tap); height: var(--tap); border-radius: var(--r-md); border: var(--line-w) solid var(--c-line); background: var(--c-surface); color: var(--c-ink); font-size: var(--fs-lg); cursor: pointer; }
+.amount-row .erase:disabled { opacity: .35; }
+
+/* B3: on short phones (iPhone SE) the whole keypad stays above the pinned total */
+@media (max-height: 700px) {
+  .pad { gap: var(--sp-1); margin: var(--sp-1h) 0; }
+  .pad button { padding: 0; min-height: var(--tap); }
+  .amount-disp { font-size: var(--fs-2xl); }
+  .cl { padding: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-2); }
+  .cl { grid-template-columns: 40px minmax(0,1fr); }
+  .cl .ava { width: 40px; height: 40px; }
+  .till-foot .calc { padding: var(--sp-2) var(--sp-3); gap: 0; }
+  .back { min-height: var(--tap); margin-bottom: 0; }
+}

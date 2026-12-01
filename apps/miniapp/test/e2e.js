@@ -135,7 +135,7 @@ const curl = (user, method, p, body) => fetch(BASE + p, { method, headers: { "X-
   sb.act("nextBuy"); await wait(30);
   sb.q("#q").value = code; sb.act("search"); await sb.until(() => sb.q(".pad"));
   for (const k of ["2", "0", "0", "000"]) sb.act("key", `[data-k="${k}"]`);
-  check("staff: gift announced in preview for cell 3", await sb.until(() => sb.text().includes("ячейка 3") && sb.text().includes("откроется подарок")), sb.text().match(/Соты[^]*?Начислить/)?.[0]);
+  check("staff: gift announced in preview for cell 3", await sb.until(() => sb.text().includes("сота 3") && sb.text().includes("откроется подарок")), sb.text().match(/Кешбэк[^]*?Начислить/)?.[0]);
   sb.act("charge"); await sb.until(() => sb.text().includes("Начислено"));
   check("staff: result mentions gift", sb.text().includes("открыт подарок"), sb.text().match(/\+[^]*?Баланс/)?.[0]);
   const giftModal = await ca.until(() => ca.text().includes("Сюрприз в 3-й ячейке"), 12000);
