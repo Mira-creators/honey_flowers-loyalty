@@ -85,15 +85,49 @@ const curl = (user, method, p, body) => fetch(BASE + p, { method, headers: { "X-
     ow.type('[data-change="stRecPer"][data-k="1"]', "unit"); await wait(30);
     ow.type('[data-input="stRecPrice"][data-k="1"]', "0,45");
     ow.type("#stRecTotal", "62,5");
-    ow.act("stRecCheck");
+    // A3: the preview is live — no «Проверить» round trip
     check("receipt: USD preview (dollars and сум, manual line ✎)", await ow.until(() => ow.text().includes("$ ≈") && ow.text().includes("✎") && ow.text().includes("803")), ow.toasts() || ow.text().slice(-500));
     ow.act("stRecPost");
     check("receipt: posted", await ow.until(() => ow.toasts().includes("Приход №")), ow.toasts());
     const rnAfter = await qtyOf("RN60");
     check("receipt: 2 packs = 50 stems on stock", rnAfter - rnBefore === 50, `${rnBefore} → ${rnAfter}`);
     // a UZS receipt through the API for the other flows
-    const r2 = await curl(O, "POST", "/api/stock/receipts", { idempotencyKey: "e2e-" + randomUUID(), currency: "UZS", priceMode: "lines", confirm: true, lines: [{ itemId: id("EUW"), qty: 10, unit: "base", price: 15000, per: "unit" }, { itemId: id("KRF"), qty: 20, unit: "base", price: 4000, per: "unit" }] });
+    const r2 = await curl(O, "POST", "/api/stock/receipts", { idempotencyKey: "e2e-" + randomUUID(), currency: "UZS", priceMode: "lines", confirm: true, confirmStop: true, lines: [{ itemId: id("EUW"), qty: 10, unit: "base", price: 15000, per: "unit" }, { itemId: id("KRF"), qty: 20, unit: "base", price: 4000, per: "unit" }] });
     check("receipt (API, UZS): posted", r2.status === 201, JSON.stringify(r2.body));
+
+    // ---------- A3: florist receipt with a typo (×10), live preview, «Да, верно», then «Исправить» ----------
+    const rf = open(F, "Дилноза");
+    await rf.until(() => rf.q('[data-act="stTab"][data-tab="fresh"]'));
+    rf.act("stTab", '[data-tab="fresh"]');
+    await rf.until(() => rf.q('[data-act="stOpenReceipt"]'));
+    (rf.q('[data-act="stOpenReceipt"]')).click();
+    check("A3: receipt form (florist)", await rf.until(() => rf.q('[data-change="stRecItem"][data-k="0"]')), rf.text().slice(0, 300));
+    rf.type('[data-change="stRecItem"][data-k="0"]', id("EUW")); await wait(30);
+    rf.type('[data-change="stRecUnit"][data-k="0"]', "base"); await wait(30);
+    rf.type('[data-change="stRecPer"][data-k="0"]', "unit"); await wait(30);
+    rf.type('[data-input="stRecQty"][data-k="0"]', "10");
+    rf.type('[data-input="stRecPrice"][data-k="0"]', "150000");
+    check("A3: live preview «→ 10 шт по 150 000 сум» without a server round trip", /10\s+шт по 150\s000 сум/.test(rf.q('[data-live="0"]')?.textContent || ""), rf.q('[data-live="0"]')?.textContent);
+    check("A3: ×10 flagged red (pack size 10 → «цена за пачку») and «Провести» disabled", rf.q('.st-rw.stop') && /цена за пачку \(10 шт\)/.test(rf.q('.st-rw.stop').textContent) && rf.q('[data-act="stRecPost"]').disabled, rf.text().slice(-600));
+    check("A3: the focused field survives typing (no full re-render)", !!rf.q('[data-input="stRecPrice"][data-k="0"]') && rf.q('[data-input="stRecPrice"][data-k="0"]').value === "150000");
+    rf.type('[data-input="stRecPrice"][data-k="0"]', "15000");
+    check("A3: fixed price → no red, «Провести» enabled", !rf.q('.st-rw.stop') && !rf.q('[data-act="stRecPost"]').disabled, rf.text().slice(-400));
+    rf.type('[data-input="stRecPrice"][data-k="0"]', "150000");
+    const ack = rf.q('[data-change="stRecAck"]'); ack.checked = true; ack.dispatchEvent(new rf.w.Event("change", { bubbles: true })); await wait(20);
+    check("A3: «Да, верно» unlocks «Провести»", !rf.q('[data-act="stRecPost"]').disabled);
+    const euwBefore = await qtyOf("EUW");
+    rf.act("stRecPost");
+    check("A3: posted after confirmation", await rf.until(() => rf.toasts().includes("проведён")), rf.toasts());
+    check("A3: +10 EUW", (await qtyOf("EUW")) - euwBefore === 10);
+    (rf.q('[data-act="stOpenReceipt"]'))?.click();
+    check("A3: «Можно исправить» lists today's own receipt", await rf.until(() => rf.q('[data-act="stRecFix"]')), rf.text().slice(-400));
+    rf.act("stRecFix");
+    check("A3: correction form prefilled", await rf.until(() => rf.text().includes("Исправление прихода №") && rf.q('[data-input="stRecPrice"][data-k="0"]')?.value === "150000"), rf.text().slice(0, 300));
+    rf.type('[data-input="stRecQty"][data-k="0"]', "12");
+    rf.type('[data-input="stRecPrice"][data-k="0"]', "15000");
+    rf.act("stRecPost");
+    check("A3: corrected (old cancelled, new posted)", await rf.until(() => /исправлен → №\d+/.test(rf.toasts())), rf.toasts() + " // " + rf.text().slice(-700));
+    check("A3: stock = corrected quantity (+12, not +22)", (await qtyOf("EUW")) - euwBefore === 12);
 
     // ---------- florist: tabs, bouquet builder, live cost, «Собран → продать» ----------
     const fl = open(F, "Дилноза");
@@ -106,7 +140,10 @@ const curl = (user, method, p, body) => fetch(BASE + p, { method, headers: { "X-
     await wait(50);
     const costTxt = fl.q("#stCost")?.textContent || "";
     check("builder: live cost > 0", /\d/.test(costTxt) && !/^0\s/.test(costTxt), costTxt);
-    check("builder: cost shares vs 33 % / 25 %", fl.text().includes("/ 33%") && fl.text().includes("/ 25%"), fl.text().slice(-400));
+    check("UI-7: shares hidden in the compact panel", !fl.q(".st-bar"));
+    fl.act("stMoreSum"); await wait(20);
+    check("builder: cost shares vs 33 % / 25 % (details)", fl.text().includes("/ 33%") && fl.text().includes("/ 25%"), fl.text().slice(-400));
+    fl.act("stMoreSum"); await wait(20);
     fl.act("stAssemble");
     check("builder: assembled → sale screen", await fl.until(() => fl.text().includes("Продать букет №")), fl.toasts() || fl.text().slice(0, 300));
 
@@ -137,7 +174,7 @@ const curl = (user, method, p, body) => fetch(BASE + p, { method, headers: { "X-
     fl.act("stQty", `[data-id="${id("RN60")}"]`); await fl.until(() => fl.q('[data-preset="7"]'));
     fl.q('[data-preset="7"]').click(); await wait(20);
     check("A1: preset sets 7 in one tap", fl.q(`[data-act="stQty"][data-id="${id("RN60")}"]`)?.textContent === "7", fl.q(`[data-act="stQty"][data-id="${id("RN60")}"]`)?.textContent);
-    check("A1: undo button names the last action", (fl.q('[data-act="stUndo"]')?.textContent || "").includes("0 → 7"), fl.q('[data-act="stUndo"]')?.textContent);
+    check("A1: undo button names the last action", (fl.q('[data-act="stUndo"]')?.getAttribute("aria-label") || "").includes("0 → 7"), fl.q('[data-act="stUndo"]')?.outerHTML);
     fl.act("stUndo"); await wait(20);
     check("A1: undo → roses back to 0, eucalyptus kept", fl.q(`[data-act="stQty"][data-id="${id("RN60")}"]`)?.textContent === "0" && fl.q(`[data-act="stQty"][data-id="${id("EUC")}"]`)?.textContent === "1");
     fl.act("stUndo"); await wait(20);
@@ -152,11 +189,14 @@ const curl = (user, method, p, body) => fetch(BASE + p, { method, headers: { "X-
     fl.act("stQty", `[data-id="${id("EUW")}"]`); await fl.until(() => fl.q("#stQtyIn"));
     fl.q("#stQtyIn").value = String(euwNow + 4); fl.q("#stQtyOk").click(); await wait(30);
     check("A1: tile says «не хватает 4»", (fl.q(`[data-item="${id("EUW")}"] .st-tile-meta`)?.textContent || "").includes("не хватает 4"), fl.q(`[data-item="${id("EUW")}"]`)?.textContent);
-    check("A1: totals say «соберётся в минус» with numbers", fl.q('[data-short="minus"]') && fl.text().includes(`нужно ${euwNow + 4} шт, есть ${euwNow} шт`), fl.text().slice(-500));
+    check("UI-7: compact panel — one line «не хватает … — в минус», no bars until «подробнее»", (fl.q('.st-short1[data-short="minus"]')?.textContent || "").includes("−4 — в минус") && !fl.q(".st-bar"), fl.q("#stSum")?.textContent);
+    fl.act("stMoreSum"); await wait(20);
+    check("A1: details say «соберётся в минус» with numbers", fl.q('.st-short[data-short="minus"]') && fl.text().includes(`нужно ${euwNow + 4} шт, есть ${euwNow} шт`) && !!fl.q(".st-bar"), fl.text().slice(-500));
+    fl.act("stMoreSum"); await wait(20);
     fl.act("stClear"); await wait(20);
 
     // the A1 sales below use 30 roses: restock so the write-off section still has a lot ≥ 200 000 сум
-    const r3 = await curl(O, "POST", "/api/stock/receipts", { idempotencyKey: "e2e-" + randomUUID(), currency: "UZS", priceMode: "lines", confirm: true, lines: [{ itemId: id("RN60"), qty: 50, unit: "base", price: 12000, per: "unit" }] });
+    const r3 = await curl(O, "POST", "/api/stock/receipts", { idempotencyKey: "e2e-" + randomUUID(), currency: "UZS", priceMode: "lines", confirm: true, confirmStop: true, lines: [{ itemId: id("RN60"), qty: 50, unit: "base", price: 12000, per: "unit" }] });
     check("A1: restock roses (API)", r3.status === 201, JSON.stringify(r3.body));
 
     // tap count: a free 3-kind bouquet with a client (15 roses, 3 eucalyptus, kraft)
@@ -249,7 +289,7 @@ const curl = (user, method, p, body) => fetch(BASE + p, { method, headers: { "X-
     // ---------- client UI unchanged ----------
     const cl = open(C, "Гульнора");
     check("client: no stock tabs", await cl.until(() => cl.text().includes("Гульнора") || cl.q("#comb")) && !cl.q('[data-act="stTab"]') && !cl.q('[data-act="stOwnerStock"]'), cl.text().slice(0, 200));
-    check("no page errors", [ow, fl, cl].every((x) => x.errors.length === 0), [ow, fl, cl].flatMap((x) => x.errors).join(" | "));
+    check("no page errors", [ow, fl, cl, rf].every((x) => x.errors.length === 0), [ow, fl, cl, rf].flatMap((x) => x.errors).join(" | "));
   } catch (e) {
     results.push(["FAIL", "CRASH", e.stack]);
   }

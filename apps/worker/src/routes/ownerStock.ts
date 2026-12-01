@@ -4,7 +4,7 @@ import { requireRole, type Vars } from '../auth.js';
 import { HttpError } from '../lib/errors.js';
 import { auditStmt, createItem, createSupplier, seedCatalog, updateItem } from '../stock/catalog.js';
 import { actorOf, loadConfig, requireStock, revStmt, stockConfigSchema, todayOf } from '../stock/core.js';
-import { cancelReceipt, listReceipts } from '../stock/receipts.js';
+import { cancelReceipt, listReceipts, viewerOf } from '../stock/receipts.js';
 import { balances, bouquetsPage, overview, writeoffsPage } from '../stock/reports.js';
 import { decideWriteoff, pendingWriteoffs } from '../stock/writeoffs.js';
 
@@ -35,7 +35,7 @@ function period(c: { req: { query(k: string): string | undefined } }, today: str
 
 ownerStockRoutes.get('/overview', async (c) => {
   const app = c.get('app');
-  return c.json(await overview(app, await loadConfig(app.repo.db)));
+  return c.json(await overview(app, await loadConfig(app.repo.db), viewerOf(app, c.get('caller'))));
 });
 
 ownerStockRoutes.get('/config', async (c) => c.json(await loadConfig(c.get('app').repo.db)));
@@ -90,7 +90,7 @@ ownerStockRoutes.get('/balances', async (c) => c.json({ items: await balances(c.
 ownerStockRoutes.get('/receipts', async (c) => {
   const app = c.get('app');
   const p = period(c, todayOf(app));
-  return c.json(await listReceipts(app, { from: p.from, to: p.to, limit: 500, cursor: c.req.query('cursor') ?? null }));
+  return c.json(await listReceipts(app, { from: p.from, to: p.to, limit: 500, cursor: c.req.query('cursor') ?? null, viewer: viewerOf(app, c.get('caller')) }));
 });
 ownerStockRoutes.get('/bouquets', async (c) => {
   const app = c.get('app');

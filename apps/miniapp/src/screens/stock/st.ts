@@ -1,6 +1,6 @@
 /** «Склад» screens: state and shared helpers (catalog cache with ETag, phone-side FIFO cost). */
 import type {
-  BouquetDTO, FreshnessDTO, ReceiptFormDTO, ReceiptPreviewDTO, StockCatalogDTO, StockItemDTO, StockOverviewDTO, StockSalePreviewDTO,
+  BouquetDTO, FreshnessDTO, ReceiptFormDTO, ReceiptListItemDTO, ReceiptPreviewDTO, StockCatalogDTO, StockItemDTO, StockOverviewDTO, StockSalePreviewDTO,
   StockSaleResultDTO, StockStatusDTO, StockTemplateDTO, ClientSummaryDTO, StockShortDetails,
 } from '@honey/contracts';
 import { bouquetCost, pickLots, shareLevel, shares, shortageOf, suggestPrice, type CostLine, type UndoEntry } from '@honey/stock';
@@ -39,6 +39,8 @@ export const ST = {
     short: null as StockShortDetails | null,
     /** A1: undo history of this bouquet (state before each action). */
     undo: [] as UndoEntry[],
+    /** UI-7: the bottom panel is compact; details (margin, shares, template) on demand. */
+    more: false,
   },
   sell: {
     bouquets: [] as BouquetDTO[],
@@ -71,6 +73,16 @@ export const ST = {
     lines: [] as ReceiptLineDraft[],
     preview: null as ReceiptPreviewDTO | null,
     idem: '',
+    /** A3: correcting a posted receipt (storno + new one on the server). */
+    fixId: null as string | null,
+    fixNumber: null as number | null,
+    fixItems: [] as string[],
+    /** A3: stop-level warnings the person confirmed («да, верно»), by `code:lineNo`. */
+    ack: {} as Record<string, boolean>,
+    /** A3: warnings the server added on posting (its last price may be newer than the cached catalog). */
+    serverWarnings: [] as Array<{ code: string; level: 'warn' | 'stop'; lineNo?: number; message: string }>,
+    /** A3: receipts this person may still correct (today's own, or any untouched for the owner). */
+    mine: [] as ReceiptListItemDTO[],
   },
 };
 

@@ -1,6 +1,6 @@
 /** «Склад» API client: same auth as the rest of the Mini App (initData or the TEST_MODE header). */
 import type {
-  AssembleRequest, AssembleResultDTO, BouquetDTO, DisassembleRequest, DisassembleResultDTO, FreshnessDTO, PendingWriteoffDTO, ReceiptFormDTO,
+  AssembleRequest, AssembleResultDTO, BouquetDTO, DisassembleRequest, DisassembleResultDTO, FreshnessDTO, PendingWriteoffDTO, ReceiptDetailDTO, ReceiptFormDTO, ReceiptListItemDTO,
   ReceiptPreviewDTO, ReceiptRequest, ReceiptResultDTO, SaveTemplateRequest, StockCatalogDTO, StockItemDTO, StockItemInput, StockOverviewDTO,
   StockSalePreviewDTO, StockSaleRequest, StockSaleResultDTO, StockStatusDTO, StockTemplateDTO, WriteoffRequest, WriteoffResultDTO, ApiError,
 } from '@honey/contracts';
@@ -59,6 +59,9 @@ export const sapi = {
   receiptForm: () => get<ReceiptFormDTO>('/api/stock/receipts/form'),
   receiptPreview: (b: ReceiptRequest) => post<ReceiptPreviewDTO>('/api/stock/receipts/preview', b),
   receipt: (b: ReceiptRequest) => post<ReceiptResultDTO>('/api/stock/receipts', b),
+  receipts: () => get<{ items: ReceiptListItemDTO[]; cursor: string | null }>('/api/stock/receipts'),
+  receiptDetail: (docId: string) => get<ReceiptDetailDTO>(`/api/stock/receipts/${id(docId)}`),
+  correctReceipt: (docId: string, b: ReceiptRequest) => post<ReceiptResultDTO>(`/api/stock/receipts/${id(docId)}/correct`, b),
   writeoff: (b: WriteoffRequest) => post<WriteoffResultDTO>('/api/stock/writeoffs', b),
   freshness: () => get<FreshnessDTO>('/api/stock/freshness'),
   priority: (lotId: string, on: boolean) => post<unknown>(`/api/stock/lots/${id(lotId)}/priority`, { on }),

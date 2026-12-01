@@ -103,7 +103,7 @@ describe('receipt: lines mode', () => {
       { currency: 'USD', fxRateX100: 128_500, priceMode: 'lines', extraCostUzs: 0, lines: [{ itemId: 'a', qty: 10, unit: 'base', price: 100, per: 'unit' }] },
       items(item('a', { lastCostMu: 12_000_000 })),
     );
-    expect(r.warnings.map((w) => w.code).sort()).toEqual(['fx_range', 'price_jump']);
+    expect(r.warnings.map((w) => w.code).sort()).toEqual(['fx_range', 'price_x10']);
   });
 });
 

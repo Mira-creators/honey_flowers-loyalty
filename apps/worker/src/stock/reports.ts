@@ -8,7 +8,7 @@ import type { StockBalanceRowDTO, StockBouquetRowDTO, StockOverviewDTO, StockPag
 import { addDays, freshnessOf, muToUzs, type StockConfig } from '@honey/stock';
 import type { AppContext } from '../context.js';
 import { num, numOrNull, strOrNull, todayOf, type Row } from './core.js';
-import { receiptRow } from './receipts.js';
+import { receiptRow, REPLACES_COLS, type Viewer } from './receipts.js';
 import { pendingWriteoffs } from './writeoffs.js';
 
 /** Start of a Tashkent calendar day as an ISO instant. */
@@ -16,7 +16,7 @@ export const dayStartIso = (day: string) => new Date(Date.parse(`${day}T00:00:00
 
 const WASTE = `('writeoff_wilt','writeoff_damage','disassembly_waste')`;
 
-export async function overview(app: AppContext, cfg: StockConfig): Promise<StockOverviewDTO> {
+export async function overview(app: AppContext, cfg: StockConfig, viewer: Viewer | null = null): Promise<StockOverviewDTO> {
   const db = app.repo.db;
   const today = todayOf(app);
   const start = dayStartIso(today);
@@ -37,7 +37,8 @@ export async function overview(app: AppContext, cfg: StockConfig): Promise<Stock
     db.prepare(
       `SELECT d.id, d.number, d.doc_date, d.status, d.currency, d.fx_rate_x100, d.price_mode, d.total_value_mu, d.extra_cost_uzs, d.actor_id, d.created_at, s.name AS supplier,
               (SELECT COUNT(*) FROM stock_doc_lines l WHERE l.doc_id = d.id) AS lines,
-              (SELECT COUNT(*) FROM stock_lots t WHERE t.receipt_doc_id = d.id AND t.qty_on_hand <> t.qty_received) AS touched
+              (SELECT COUNT(*) FROM stock_lots t WHERE t.receipt_doc_id = d.id AND t.qty_on_hand <> t.qty_received) AS touched,
+              ${REPLACES_COLS}
          FROM (SELECT * FROM stock_docs WHERE kind = 'receipt' AND status IN ('posted','cancelled') ORDER BY number DESC LIMIT 5) d
          LEFT JOIN stock_suppliers s ON s.id = d.supplier_id ORDER BY d.number DESC`,
     ),
@@ -72,7 +73,7 @@ export async function overview(app: AppContext, cfg: StockConfig): Promise<Stock
       avgMarginPct: num(s.rev) > 0 ? Math.round(((num(s.rev) - num(s.cost)) / num(s.rev)) * 1000) / 10 : null,
     },
     wasteWeek: { wasteUzs, cogsUzs, pct: wasteUzs + cogsUzs > 0 ? Math.round((wasteUzs / (wasteUzs + cogsUzs)) * 1000) / 10 : null, normPct: cfg.wasteTargets.normPct, alarmPct: cfg.wasteTargets.alarmPct },
-    lastReceipts: rec!.results.map((r) => receiptRow(r, names)),
+    lastReceipts: rec!.results.map((r) => receiptRow(r, names, viewer)),
     pendingApprovals: await pendingWriteoffs(app, 10),
     loyaltyPending: num(loyal!.results[0]?.n),
     deficits: def!.results.map((r) => ({ itemId: String(r.item_id), name: String(r.name), qty: num(r.qty) })),

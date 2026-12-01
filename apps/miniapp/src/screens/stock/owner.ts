@@ -40,7 +40,7 @@ export function stockHomeView(): string {
     ${o.loyaltyPending ? `<div class="note-box warn">Продаж без начисленного мёда: ${o.loyaltyPending}. Откройте продажу и нажмите «Начислить мёд ещё раз».</div>` : ''}
     ${o.deficits.length ? `<div class="sub">Продано в минус (закроет приход)</div><div class="list">${o.deficits.map((d) => `<div class="it"><div class="ic">−</div><div><div class="t">${esc(d.name)}</div></div><span class="bad">${fmt(d.qty)}</span></div>`).join('')}</div>` : ''}
     ${o.lowItems.length ? `<div class="sub">Заканчивается</div><div class="chips">${o.lowItems.map((l) => `<span class="chip">${esc(l.name)}: ${fmt(l.qty)}</span>`).join('')}</div>` : ''}
-    ${o.lastReceipts.length ? `<div class="sub">Последние приходы</div><div class="ops">${o.lastReceipts.map((r) => `<div class="op ${r.status === 'cancelled' ? 'dim' : ''}"><div><b>№${r.number}</b> · ${dayTxt(r.docDate)} · ${r.lines} строк${r.currency === 'USD' ? ` · $ по ${fmt(r.fxRate ?? 0)}` : ''}${r.priceMode === 'total' ? ' · одной суммой' : ''}${r.status === 'cancelled' ? ' · <span class="bad">отменён</span>' : ''}<div class="s">${esc(r.actor)}${r.supplier ? ` · ${esc(r.supplier)}` : ''}</div></div><div class="op-r"><span class="amt">${fmt(r.totalUzs)}</span>${r.cancellable ? `<button class="link bad" data-act="stCancelRec" data-id="${esc(r.id)}">Отменить</button>` : ''}</div></div>`).join('')}</div>` : ''}`;
+    ${o.lastReceipts.length ? `<div class="sub">Последние приходы</div><div class="ops">${o.lastReceipts.map((r) => `<div class="op ${r.status === 'cancelled' ? 'dim' : ''}"><div><b>№${r.number}</b> · ${dayTxt(r.docDate)} · ${r.lines} строк${r.currency === 'USD' ? ` · $ по ${fmt(r.fxRate ?? 0)}` : ''}${r.priceMode === 'total' ? ' · одной суммой' : ''}${r.replacedByNumber ? ` · <span class="mut">исправлен → №${r.replacedByNumber}</span>` : r.status === 'cancelled' ? ' · <span class="bad">отменён</span>' : ''}${r.replacesNumber ? ` · <span class="mut">вместо №${r.replacesNumber}</span>` : ''}<div class="s">${esc(r.actor)}${r.supplier ? ` · ${esc(r.supplier)}` : ''}</div></div><div class="op-r"><span class="amt">${fmt(r.totalUzs)}</span>${r.correctable ? `<button class="link" data-act="stRecFix" data-id="${esc(r.id)}">Исправить</button>` : ''}${r.cancellable ? `<button class="link bad" data-act="stCancelRec" data-id="${esc(r.id)}" data-n="${r.number}">Отменить</button>` : ''}</div></div>`).join('')}</div>` : ''}`;
 }
 
 actions.stHome = () => openStockHome();
@@ -67,8 +67,16 @@ actions.stReject = (el) => {
     try { await sapi.decide(id, 'reject', reason); closeLayer(); toast('Списание отклонено, остаток возвращён', 'ok'); await openStockHome(); } catch (e) { toast((e as Error).message, 'error'); }
   };
 };
-actions.stCancelRec = async (el) => {
-  try { await sapi.cancelReceipt(el.dataset.id!); toast('Приход отменён', 'ok'); await loadCatalog(true); await openStockHome(); } catch (e) { toast((e as Error).message, 'error'); }
+/** A3: cancelling a receipt removes its stems from stock — ask once, offer «Исправить» instead. */
+actions.stCancelRec = (el) => {
+  const docId = el.dataset.id!;
+  const sh = sheet(`<h4>Отменить приход №${esc(el.dataset.n ?? '')}?</h4><p>Его стебли уйдут со склада. Если ошиблись в цене или количестве — лучше «Исправить».</p>
+    <div class="row2"><button class="b" id="stCancelNo" style="justify-content:center">Не отменять</button><button class="b danger" id="stCancelYes">Отменить приход</button></div>`);
+  (sh.querySelector('#stCancelNo') as HTMLButtonElement).onclick = () => closeLayer();
+  (sh.querySelector('#stCancelYes') as HTMLButtonElement).onclick = async () => {
+    closeLayer();
+    try { await sapi.cancelReceipt(docId); toast('Приход отменён', 'ok'); await loadCatalog(true); await openStockHome(); } catch (e) { toast((e as Error).message, 'error'); }
+  };
 };
 
 // ------------------------------------------------------------------ catalog (owner edits, florists read in the builder)

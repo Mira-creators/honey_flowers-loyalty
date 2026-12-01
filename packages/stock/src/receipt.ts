@@ -44,7 +44,14 @@ export interface ReceiptInput {
   total?: number | null;
   extraCostUzs: number;
   lines: ReceiptLineInput[];
+  /** Rate of the previous USD receipt × 100: a jump of more than FX_JUMP is flagged. */
+  lastFxRateX100?: number | null;
 }
+
+/** A3: how far the rate may move from the previous USD receipt without a warning. */
+export const FX_JUMP = 0.05;
+/** A3: unit price this many times above/below the reference = «лишний / пропущенный ноль». */
+export const PRICE_X = 5;
 
 export interface ReceiptLineResult {
   lineNo: number;
@@ -66,11 +73,21 @@ export interface ReceiptLineResult {
   priceCurX100: number;
 }
 
+export type ReceiptWarningCode = 'price_jump' | 'price_x10' | 'price_per_pack' | 'zero_price' | 'fx_range' | 'fx_jump' | 'big_line' | 'backdate';
+
+/**
+ * A3: `warn` — show and post after the usual «Провести»; `stop` — a likely typo (extra zero, price per
+ * pack typed as per stem, zero price, impossible rate): posting needs an explicit «да, верно» for it.
+ */
 export interface ReceiptWarning {
-  code: 'price_jump' | 'fx_range' | 'big_line' | 'backdate';
+  code: ReceiptWarningCode;
+  level: 'warn' | 'stop';
   lineNo?: number;
   message: string;
 }
+
+export const STOP_CODES: readonly ReceiptWarningCode[] = ['price_x10', 'price_per_pack', 'zero_price', 'fx_range'];
+export const warningLevel = (code: ReceiptWarningCode): 'warn' | 'stop' => (STOP_CODES.includes(code) ? 'stop' : 'warn');
 
 export interface ReceiptResult {
   lines: ReceiptLineResult[];
@@ -100,6 +117,46 @@ function minorToMu(currency: Currency, fxRateX100: number | null): { num: bigint
 }
 
 const fmtNum = (n: number) => Math.round(n).toLocaleString('ru-RU');
+
+interface PriceCheckLine {
+  lineNo: number;
+  qtyBase: number;
+  per: 'unit' | 'pack' | 'line' | null;
+  item: ReceiptItemInfo;
+}
+
+/**
+ * A3: the one price check of a line, from the most specific to the mildest:
+ * zero price → «цена за пачку вместо штуки» (or back) → ×5 and more (лишний / пропущенный ноль) → ±30 %.
+ * `auto` = a line of «одной суммой» without a manual price: its price comes from the total.
+ */
+export function priceWarning(d: PriceCheckLine, unitMu: number, auto: boolean): ReceiptWarning | null {
+  const name = d.item.name;
+  const at = `Строка ${d.lineNo}: «${name}»`;
+  if (unitMu === 0) return auto ? null : { code: 'zero_price', level: 'stop', lineNo: d.lineNo, message: `${at} — цена 0. Бесплатно? Проверьте цену` };
+  const last = d.item.lastCostMu && d.item.lastCostMu > 0 ? d.item.lastCostMu : null;
+  const ref = last ?? (d.item.stdCostMu && d.item.stdCostMu > 0 ? d.item.stdCostMu : null);
+  if (!ref) return null;
+  const r = unitMu / ref;
+  const was = `${last ? 'в прошлый раз' : 'обычно'} ${fmtNum(ref / 1000)} сум`;
+  const pack = d.item.packSize && d.item.packSize > 1 ? d.item.packSize : null;
+  if (pack && !auto && d.per === 'unit' && Math.abs(r / pack - 1) <= 0.3) {
+    return { code: 'price_per_pack', level: 'stop', lineNo: d.lineNo, message: `${at} — ${fmtNum(unitMu / 1000)} сум за штуку, ${was}. Похоже, это цена за пачку (${pack} шт) — выберите «за пачку»` };
+  }
+  if (pack && !auto && d.per === 'pack' && Math.abs(r * pack - 1) <= 0.3) {
+    return { code: 'price_per_pack', level: 'stop', lineNo: d.lineNo, message: `${at} — ${fmtNum(unitMu / 1000)} сум за штуку, ${was}. Похоже, это цена одной штуки, а выбрано «за пачку»` };
+  }
+  if (r >= PRICE_X || r <= 1 / PRICE_X) {
+    const times = r >= 1 ? r : 1 / r;
+    const hint = auto ? 'проверьте сумму поставки' : r >= 1 ? 'лишний ноль?' : 'пропущен ноль?';
+    return { code: 'price_x10', level: 'stop', lineNo: d.lineNo, message: `${at} — ${fmtNum(unitMu / 1000)} сум за ед., ${was}: в ${fmtNum(times)} раз ${r >= 1 ? 'дороже' : 'дешевле'} — ${hint}` };
+  }
+  const limit = auto ? 0.5 : 0.3;
+  if (last && Math.abs(r - 1) > limit) {
+    return { code: 'price_jump', level: 'warn', lineNo: d.lineNo, message: `${at} — ${fmtNum(unitMu / 1000)} сум за ед., в прошлый раз ${fmtNum(last / 1000)} (${r > 1 ? '+' : '−'}${Math.round(Math.abs(r - 1) * 100)}%)` };
+  }
+  return null;
+}
 
 export function computeReceipt(input: ReceiptInput, items: ReadonlyMap<string, ReceiptItemInfo>): ReceiptResult {
   if (!input.lines.length) throw new ReceiptError('validation', 'В приходе нет строк');
@@ -136,7 +193,7 @@ export function computeReceipt(input: ReceiptInput, items: ReadonlyMap<string, R
     }
     const refCostMu = item.lastCostMu ?? item.stdCostMu ?? null;
     if (qtyBase > 5_000 && (item.kind === 'flower' || item.kind === 'greenery')) {
-      warnings.push({ code: 'big_line', lineNo, message: `Строка ${lineNo}: ${fmtNum(qtyBase)} шт. «${item.name}» — проверьте количество` });
+      warnings.push({ code: 'big_line', level: 'warn', lineNo, message: `Строка ${lineNo}: ${fmtNum(qtyBase)} шт. «${item.name}» — проверьте количество` });
     }
     return {
       lineNo, itemId: l.itemId, qtyBase, inputQty: l.qty, inputUnit: l.unit, inputPrice: hasPrice ? l.price! : null, per,
@@ -178,25 +235,18 @@ export function computeReceipt(input: ReceiptInput, items: ReadonlyMap<string, R
     // price in the currency per base unit × 100: value in minor units × 100 / qty
     const valueMinorX100 = divRound(d.valueMu * conv.den * 100n, conv.num);
     const priceCurX100 = Number(divRound(valueMinorX100, BigInt(d.qtyBase)));
-    const ref = d.item.lastCostMu;
-    if (ref && ref > 0) {
-      const limit = input.priceMode === 'total' && !d.manual ? 0.5 : 0.3;
-      const without = Number(divRound(d.valueMu, BigInt(d.qtyBase)));
-      const diff = (without - ref) / ref;
-      if (Math.abs(diff) > limit) {
-        warnings.push({
-          code: 'price_jump',
-          lineNo: d.lineNo,
-          message: `Строка ${d.lineNo}: «${d.item.name}» — ${fmtNum(without / 1000)} сум за ед., в прошлый раз ${fmtNum(ref / 1000)} (${diff > 0 ? '+' : '−'}${Math.round(Math.abs(diff) * 100)}%)`,
-        });
-      }
-    }
+    const without = Number(divRound(d.valueMu, BigInt(d.qtyBase)));
+    const w = priceWarning(d, without, input.priceMode === 'total' && !d.manual);
+    if (w) warnings.push(w);
     const { item: _item, minor: _minor, ...rest } = d;
     return { ...rest, landedMu, unitCostMu: Number(unitCostMu), roundingMu: Number(roundingMu), priceCurX100 };
   });
 
   if (input.currency === 'USD' && input.fxRateX100 && (input.fxRateX100 < 900_000 || input.fxRateX100 > 2_000_000)) {
-    warnings.push({ code: 'fx_range', message: `Курс ${fmtNum(input.fxRateX100 / 100)} сум за доллар выглядит необычно — проверьте` });
+    warnings.push({ code: 'fx_range', level: 'stop', message: `Курс ${fmtNum(input.fxRateX100 / 100)} сум за доллар выглядит необычно — проверьте` });
+  } else if (input.currency === 'USD' && input.fxRateX100 && input.lastFxRateX100 && Math.abs(input.fxRateX100 / input.lastFxRateX100 - 1) > FX_JUMP) {
+    const d = input.fxRateX100 / input.lastFxRateX100 - 1;
+    warnings.push({ code: 'fx_jump', level: 'warn', message: `Курс ${fmtNum(input.fxRateX100 / 100)} — в прошлый раз ${fmtNum(input.lastFxRateX100 / 100)} (${d > 0 ? '+' : '−'}${Math.round(Math.abs(d) * 100)}%)` });
   }
   const goodsMinor = divRound(goodsMu * conv.den, conv.num);
   return { lines, goodsMu, extraMu, goodsMinor, warnings };

@@ -197,6 +197,8 @@ export interface DocHeader {
   approval?: 'none' | 'pending';
   note?: string | null;
   demo?: boolean;
+  /** A3: this receipt corrects that one (migration 0020). */
+  replacesDocId?: string | null;
 }
 
 /** Statement 1 of every posting batch: the header in `posting`, number = MAX + 1 of its kind. */
@@ -204,12 +206,12 @@ export function headerStmt(db: D1Database, h: DocHeader): D1PreparedStatement {
   return db
     .prepare(
       `INSERT INTO stock_docs (id, kind, number, status, doc_date, idempotency_key, payload_hash, actor_id, actor_role, supplier_id, cancels_doc_id,
-         extra_cost_uzs, currency, fx_rate_x100, price_mode, input_total, approval, note, demo, created_at)
-       VALUES (?1, ?2, (SELECT COALESCE(MAX(number), 0) + 1 FROM stock_docs WHERE kind = ?2), 'posting', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)`,
+         extra_cost_uzs, currency, fx_rate_x100, price_mode, input_total, approval, note, demo, created_at, replaces_doc_id)
+       VALUES (?1, ?2, (SELECT COALESCE(MAX(number), 0) + 1 FROM stock_docs WHERE kind = ?2), 'posting', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)`,
     )
     .bind(
       h.id, h.kind, h.docDate, h.key, h.hash, h.actor.id, h.actor.role, h.supplierId ?? null, h.cancelsDocId ?? null,
-      h.extraCostUzs ?? 0, h.currency ?? 'UZS', h.fxRateX100 ?? null, h.priceMode ?? null, h.inputTotal ?? null, h.approval ?? 'none', h.note ?? null, h.demo ? 1 : 0, h.now,
+      h.extraCostUzs ?? 0, h.currency ?? 'UZS', h.fxRateX100 ?? null, h.priceMode ?? null, h.inputTotal ?? null, h.approval ?? 'none', h.note ?? null, h.demo ? 1 : 0, h.now, h.replacesDocId ?? null,
     );
 }
 

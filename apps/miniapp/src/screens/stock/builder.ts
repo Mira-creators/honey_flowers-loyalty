@@ -74,18 +74,25 @@ export function builderView(): string {
     <div class="search one"><input id="stQ" data-input="stQ" placeholder="Поиск сорта…" value="${esc(b.q)}" autocomplete="off" inputmode="search">${b.q ? '<button class="b" data-act="stQClear" aria-label="Сбросить поиск">✕</button>' : ''}</div>
     <div class="chips scroll"><button class="chip" data-act="stGroup" data-g="" aria-pressed="${!b.group}">Все</button>${groups.map((g) => `<button class="chip" data-act="stGroup" data-g="${esc(g)}" aria-pressed="${b.group === g}">${esc(g)}</button>`).join('')}</div>
     <div class="st-tiles">${tiles || '<p class="mut">Ничего не найдено</p>'}</div>
-    <div class="st-sum" id="stSum">
-      ${n ? `<div class="st-comp">${comp}</div>` : '<p class="mut" style="margin:0">Нажмите на цветок, чтобы добавить</p>'}
-      ${lastUndo ? `<button class="link st-undo" data-act="stUndo">↶ Отменить: ${esc(lastUndo.label)}</button>` : ''}
-      <div class="st-row"><span>Себестоимость</span><b id="stCost">${money(cost.cost.costUzs)}</b></div>
-      <div class="st-row"><span>Рекомендуем</span><b>${money(cost.suggested)}</b></div>
-      <div class="st-row"><label for="stPrice">Цена</label><span class="st-price"><input id="stPrice" data-input="stPrice" inputmode="numeric" maxlength="9" value="${esc(b.priceEdited ? b.price : '')}" placeholder="${esc(cost.suggested ? fmt(cost.suggested) : '')}" aria-label="Цена букета, по умолчанию рекомендованная" ${pricing.priceMode === 'fixed' ? 'disabled' : ''}><small>маржа ${fmt(cost.price - cost.cost.costUzs)}</small></span></div>
-      ${bar('Себест.', cost.costShare, pricing.targets.costShare, cost.costLevel)}
-      ${bar('Цветы', cost.flowersShare, pricing.targets.flowersShare, cost.flowersLevel)}
-      ${shortNote}
-      <div class="seg2" role="group" aria-label="Вид букета" style="margin-top:10px"><button data-act="stKind" data-v="order" aria-pressed="${b.kind === 'order'}">Под заказ</button><button data-act="stKind" data-v="showcase" aria-pressed="${b.kind === 'showcase'}">На витрину</button></div>
-      <button class="b acc full big" data-act="stAssemble" ${!n || ST.busy || sh.mode === 'blocked' ? 'disabled' : ''}>${ST.busy ? 'Сохраняем…' : b.kind === 'order' ? 'Собран → продать' : 'Собран → на витрину'}</button>
-      ${n ? '<button class="link" data-act="stSaveTpl">Сохранить состав как шаблон</button>' : ''}
+    <div class="st-sum ${b.more ? 'more' : ''}" id="stSum">
+      ${n ? `<div class="st-comp">${comp}${lastUndo ? `<button class="st-undo-b" data-act="stUndo" aria-label="Отменить: ${esc(lastUndo.label)}" title="Отменить: ${esc(lastUndo.label)}">↶</button>` : ''}</div>` : `<p class="mut st-hint">Нажмите на цветок, чтобы добавить${lastUndo ? ` · <button class="link" data-act="stUndo">↶ ${esc(lastUndo.label)}</button>` : ''}</p>`}
+      <div class="st-line">
+        <span class="st-line-c">себест. <b id="stCost">${money(cost.cost.costUzs)}</b></span>
+        <span class="st-price"><input id="stPrice" data-input="stPrice" inputmode="numeric" maxlength="9" value="${esc(b.priceEdited ? b.price : '')}" placeholder="${esc(cost.suggested ? fmt(cost.suggested) : 'цена')}" aria-label="Цена букета, по умолчанию рекомендованная" ${pricing.priceMode === 'fixed' ? 'disabled' : ''}></span>
+        <button class="st-more" data-act="stMoreSum" aria-expanded="${b.more}" aria-label="${b.more ? 'Свернуть' : 'Подробнее: маржа, доли, шаблон'}"><span class="${LEVEL_CLASS[cost.costLevel]}">${LEVEL_ICON[cost.costLevel]}</span> ${b.more ? '▾' : '▴'}</button>
+      </div>
+      ${sh.mode === 'ok' ? '' : b.more ? shortNote : `<button class="st-short1 ${sh.mode === 'blocked' ? 'st-bad' : 'st-warn'}" data-act="stMoreSum" data-short="${sh.mode}">⚠ Не хватает: ${sh.lines.map((l) => `${esc(l.name)} −${fmt(l.missing)}`).join(', ')} — ${sh.mode === 'blocked' ? 'собрать нельзя' : 'в минус'}</button>`}
+      ${b.more ? `<div class="st-details">
+        <div class="st-row"><span>Рекомендуем</span><b>${money(cost.suggested)}</b></div>
+        <div class="st-row"><span>Маржа</span><b>${fmt(cost.price - cost.cost.costUzs)}</b></div>
+        ${bar('Себест.', cost.costShare, pricing.targets.costShare, cost.costLevel)}
+        ${bar('Цветы', cost.flowersShare, pricing.targets.flowersShare, cost.flowersLevel)}
+        ${n ? '<button class="link" data-act="stSaveTpl">Сохранить состав как шаблон</button>' : ''}
+      </div>` : ''}
+      <div class="st-go">
+        <div class="seg2 sm" role="group" aria-label="Вид букета"><button data-act="stKind" data-v="order" aria-pressed="${b.kind === 'order'}">Заказ</button><button data-act="stKind" data-v="showcase" aria-pressed="${b.kind === 'showcase'}">Витрина</button></div>
+        <button class="b acc big" data-act="stAssemble" ${!n || ST.busy || sh.mode === 'blocked' ? 'disabled' : ''}>${ST.busy ? 'Сохраняем…' : b.kind === 'order' ? 'Собран → продать' : 'Собран → витрина'}</button>
+      </div>
     </div>`;
 }
 
@@ -125,6 +132,7 @@ actions.stClear = () => {
   freshKey();
   render();
 };
+actions.stMoreSum = () => { ST.builder.more = !ST.builder.more; render(); };
 actions.stUndo = () => {
   const b = ST.builder;
   const { entry, stack } = popUndo(b.undo);

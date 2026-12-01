@@ -64,3 +64,37 @@
 .tog-line { display: flex; gap: 8px; align-items: center; font-size: 13.5px; margin: 0 0 10px; }
 .tog-line input { width: auto; margin: 0; }
 .st .note-box.bad { color: var(--c-bad); font-weight: 600; }
+
+/* A3: receipt checks */
+.st-rprev { min-height: 1em; }
+.st-rw { border-radius: 10px; padding: 7px 9px; font-size: 12.5px; display: grid; gap: 4px; }
+.st-rw.warn { background: var(--c-surface); color: var(--c-accent-deep); }
+.st-rw.stop { background: var(--c-surface); color: var(--c-bad); border: 1.5px solid var(--c-bad); font-weight: 600; }
+.st-rw .tog-line { margin: 0; color: var(--c-ink); font-weight: 700; }
+.st-rhint { font-size: 13px; margin: 4px 0 8px; }
+
+/* UI-7: compact bottom panel of the builder — the tiles stay the main working area (≤ ~30 % of iPhone SE) */
+.st-sum { gap: 6px; padding: 8px 10px; }
+.st-sum .st-comp { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; align-items: center; }
+.st-sum .st-comp::-webkit-scrollbar { display: none; }
+.st-comp-i { white-space: nowrap; flex: none; min-height: 32px; }
+.st-undo-b { flex: none; margin-left: auto; min-width: 44px; min-height: 32px; border: 1px solid var(--c-line); background: var(--c-surface2); color: var(--c-ink); border-radius: 99px; font-size: 16px; cursor: pointer; }
+.st-hint { margin: 0; font-size: 13px; }
+.st-line { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
+.st-line-c { flex: none; color: var(--c-muted); }
+.st-line .st-price { flex: 1; min-width: 0; }
+.st-line .st-price input { width: 100%; margin: 0; min-height: 40px; }
+.st-more { flex: none; min-width: 52px; min-height: 40px; border: 1px solid var(--c-line); background: var(--c-surface2); color: var(--c-ink); border-radius: 10px; cursor: pointer; font-size: 13px; }
+.st-short1 { border: 0; background: none; padding: 0; text-align: left; font: 600 12.5px var(--font-body); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-details { display: grid; gap: 4px; max-height: 32vh; overflow-y: auto; }
+.st-go { display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: stretch; }
+.st-go .seg2 { margin: 0; }
+.st-go .seg2 button { padding: 0 10px; min-height: 48px; font-size: 13px; }
+.st-go .b.big { margin: 0; min-height: 48px; }
+.st-line .st-price { display: block; }
+
+/* UI-18: the receipt footer (totals + «Провести») sticks above the bottom navigation */
+.st-rfoot { position: sticky; bottom: 0; z-index: 1; background: var(--c-surface); border: 1px solid var(--c-line); border-radius: var(--r-card); padding: 8px 10px; box-shadow: 0 -6px 18px -12px rgba(0,0,0,.25); display: grid; gap: 6px; margin-top: 10px; }
+.st-rfoot .calc { margin: 0; padding: 6px 8px; }
+.st-rfoot .b.big { margin: 0; min-height: 48px; }
+.st-rfoot .st-rw, .st-rfoot .st-rhint { margin: 0; }

@@ -7,7 +7,7 @@ import { HttpError } from '../lib/errors.js';
 import { assemble, cancelAssembly, disassemble, listOpenBouquets, loadBouquet, toShowcase } from '../stock/bouquets.js';
 import { getCatalog, getItem, listSuppliers, listTemplates, saveTemplate } from '../stock/catalog.js';
 import { actorOf, loadConfig, requireStock } from '../stock/core.js';
-import { listReceipts, postReceipt, previewReceipt, receiptForm } from '../stock/receipts.js';
+import { correctReceipt, listReceipts, postReceipt, previewReceipt, receiptDetail, receiptForm, viewerOf } from '../stock/receipts.js';
 import { postSale, previewSale, retryLoyalty } from '../stock/sales.js';
 import { freshness, postWriteoff, setLotPriority } from '../stock/writeoffs.js';
 
@@ -78,7 +78,17 @@ stockRoutes.post('/receipts', async (c) => {
 stockRoutes.get('/receipts', async (c) => {
   const app = c.get('app');
   requireStock(c.get('caller'), 'receipt.post', await loadConfig(app.repo.db));
-  return c.json(await listReceipts(app, { limit: 30, cursor: c.req.query('cursor') ?? null }));
+  return c.json(await listReceipts(app, { limit: 30, cursor: c.req.query('cursor') ?? null, viewer: viewerOf(app, c.get('caller')) }));
+});
+// A3: open a posted receipt in the form and correct it while nothing was taken from it
+stockRoutes.get('/receipts/:id', async (c) => {
+  const app = c.get('app');
+  return c.json(await receiptDetail(app, c.get('caller'), c.req.param('id'), await loadConfig(app.repo.db)));
+});
+stockRoutes.post('/receipts/:id/correct', async (c) => {
+  const app = c.get('app');
+  const r = await correctReceipt(app, c.get('caller'), c.req.param('id'), await body(c), await loadConfig(app.repo.db));
+  return c.json(r, r.replayed ? 200 : 201);
 });
 
 // ------------------------------------------------------------------ bouquets

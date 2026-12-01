@@ -133,6 +133,8 @@ export interface ReceiptRequest {
   lines: ReceiptLineRequest[];
   note?: string | null;
   confirm?: boolean;                  // warnings acknowledged (required to post when there are warnings)
+  /** A3: «да, верно» for the stop-level warnings (likely typos: ×10 price, per pack vs per stem, 0, odd rate). */
+  confirmStop?: boolean;
 }
 
 export interface ReceiptPreviewLineDTO {
@@ -159,7 +161,8 @@ export interface ReceiptPreviewDTO {
   goodsCur: number;
   extraUzs: number;
   totalUzs: number;
-  warnings: Array<{ code: string; lineNo?: number; message: string }>;
+  /** A3: `stop` — likely typo, needs `confirmStop`; `warn` — needs the usual `confirm`. */
+  warnings: Array<{ code: string; level: 'warn' | 'stop'; lineNo?: number; message: string }>;
 }
 
 export interface ReceiptResultDTO { receiptId: string; number: number; replayed: boolean; preview: ReceiptPreviewDTO; settledDeficit: number }
@@ -168,6 +171,17 @@ export interface ReceiptListItemDTO {
   id: string; number: number; docDate: string; status: 'posted' | 'cancelled'; currency: 'UZS' | 'USD'; fxRate: number | null;
   priceMode: 'lines' | 'total'; totalUzs: number; extraUzs: number; lines: number; supplier: string | null; actor: string; createdAt: string;
   cancellable: boolean;
+  /** A3: may be corrected now by this caller (untouched; owner — any time, author — the same day). */
+  correctable: boolean;
+  /** A3: number of the receipt this one corrected / that corrected this one. */
+  replacesNumber: number | null;
+  replacedByNumber: number | null;
+}
+
+/** A3: GET /api/stock/receipts/:id — the posted receipt as the form fills it (to correct it). */
+export interface ReceiptDetailDTO {
+  id: string; number: number; status: 'posted' | 'cancelled'; correctable: boolean; reason: string | null;
+  request: Omit<ReceiptRequest, 'idempotencyKey' | 'confirm' | 'confirmStop'>;
 }
 
 /** GET /api/stock/receipts/form — what the receipt form needs. */

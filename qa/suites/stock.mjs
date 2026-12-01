@@ -67,7 +67,7 @@ export async function run({ seed = Math.floor(Math.random() * 1e9), ops = 400 } 
         if (!total || rng() < 0.2) Object.assign(l, { price: usd ? Math.round(rng() * 150) / 100 + 0.2 : 1_000 + Math.floor(rng() * 25) * 1_000, per: 'unit' });
         return l;
       });
-      const body = { idempotencyKey: newKey('qr'), currency: usd ? 'USD' : 'UZS', fxRate: usd ? 12_850 : undefined, priceMode: total ? 'total' : 'lines', total: total ? (usd ? 200 + Math.floor(rng() * 300) : 500_000 + Math.floor(rng() * 4_000_000)) : undefined, extraCost: rng() < 0.3 ? 30_000 : 0, lines, confirm: true };
+      const body = { idempotencyKey: newKey('qr'), currency: usd ? 'USD' : 'UZS', fxRate: usd ? 12_850 : undefined, priceMode: total ? 'total' : 'lines', total: total ? (usd ? 200 + Math.floor(rng() * 300) : 500_000 + Math.floor(rng() * 4_000_000)) : undefined, extraCost: rng() < 0.3 ? 30_000 : 0, lines, confirm: true, confirmStop: true }; // A3: random prices trip the typo checks — the model is about the ledger
       res = await as(rng() < 0.7 ? OWNER : who).post('/api/stock/receipts', body);
       if (res.status === 201) done.receipts.push(res.body.receiptId);
       done.requests.push({ user: OWNER, path: '/api/stock/receipts', body });
@@ -129,7 +129,7 @@ export async function run({ seed = Math.floor(Math.random() * 1e9), ops = 400 } 
   const euw = tracked.find((i) => i.sku === 'EUW') ?? tracked[0];
   const have = (await as(F1).get(`/api/stock/items/${euw.id}`)).body.qty;
   if (have > 0) await as(OWNER).post('/api/stock/writeoffs', { idempotencyKey: newKey('qw'), lines: [{ itemId: euw.id, qty: have, reason: 'other' }], note: 'обнуление для теста' });
-  await as(OWNER).post('/api/stock/receipts', { idempotencyKey: newKey('qr'), currency: 'UZS', priceMode: 'lines', confirm: true, lines: [{ itemId: euw.id, qty: 10, unit: 'base', price: 15_000, per: 'unit' }] });
+  await as(OWNER).post('/api/stock/receipts', { idempotencyKey: newKey('qr'), currency: 'UZS', priceMode: 'lines', confirm: true, confirmStop: true, lines: [{ itemId: euw.id, qty: 10, unit: 'base', price: 15_000, per: 'unit' }] });
   const last = await Promise.all(Array.from({ length: 8 }, (_, k) => as(k % 2 ? F1 : F2).post('/api/stock/bouquets', { idempotencyKey: newKey('qc'), kind: 'showcase', lines: [{ itemId: euw.id, qty: 3 }] })));
   c.eq('8 parallel bouquets of 3 on the last 10 stems: 3 succeed, 5 get stock_short', [last.filter((x) => x.status === 201).length, last.filter((x) => x.body?.error?.code === 'stock_short').length], [3, 5]);
   const one = last.find((x) => x.status === 201).body.bouquet.id;
