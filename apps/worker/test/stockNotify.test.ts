@@ -7,7 +7,7 @@ import type { StockStatusDTO, WriteoffResultDTO } from '@honey/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createContext } from '../src/context.js';
 import { handleStockCallback } from '../src/stock/notify.js';
-import { mockTelegram, testEnv } from './helpers.js';
+import { callbackUpdate, mockTelegram, testEnv, webhook } from './helpers.js';
 import { call, FLORIST, item, json, k, ledgerInvariants, OWNER, receive, stockSetup } from './stockHelpers.js';
 
 let tg: ReturnType<typeof mockTelegram>;
@@ -67,6 +67,14 @@ describe('A8: write-off waiting for approval', () => {
     expect((await item('RN60')).qty).toBe(30);
     expect((await json<StockStatusDTO>(call('/api/stock/status', { user: OWNER }))).pendingApprovals).toBe(0);
     expect(await handleStockCallback(app, { fromId: OWNER, data: 'stats' })).toBeNull();
+  });
+
+  it('the bot routes the buttons to the stock handler (bot.ts wiring, A8)', async () => {
+    const w = await bigWriteoff();
+    expect((await webhook(callbackUpdate(OWNER, `swo:a:${w.docId}`))).status).toBe(200);
+    const ans = tg.calls.find((c) => c.method === 'answerCallbackQuery');
+    expect(String(ans?.payload.text)).toBe('Списание подтверждено');
+    expect((await json<StockStatusDTO>(call('/api/stock/status', { user: OWNER }))).pendingApprovals).toBe(0);
   });
 
   it('«Отклонить» in Telegram: stems back, the florist is told (UI-10)', async () => {

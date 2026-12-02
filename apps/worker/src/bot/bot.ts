@@ -10,6 +10,7 @@ import { DayTable, daysFromStmt } from '../lib/statsRead.js';
 import { apiBase, webAppKeyboard } from './telegramApi.js';
 import { asLang, ownerStatsText, t, type BotLang } from './texts.js';
 import { CONSENT_VERSION, LEGAL_IS_DRAFT, summaryBullets } from '../lib/legal.js';
+import { handleStockCallback, WRITEOFF_CALLBACK } from '../stock/notify.js';
 
 /**
  * Telegram bot (grammY) behind POST /telegram/webhook.
@@ -243,6 +244,11 @@ export function createBot(app: AppContext, botInfo: UserFromGetMe): Bot {
     }
   });
 
+  // A8: «✓ Подтвердить» / «✗ Отклонить» under a write-off waiting for the owner (stock/notify.ts)
+  pm.callbackQuery(WRITEOFF_CALLBACK, async (ctx) => {
+    const text = await handleStockCallback(app, { fromId: ctx.from.id, firstName: ctx.from.first_name, username: ctx.from.username ?? null, data: ctx.callbackQuery.data ?? '', chatId: ctx.chat?.id, messageId: ctx.callbackQuery.message?.message_id });
+    await ctx.answerCallbackQuery(text ? { text } : undefined);
+  });
   pm.on('callback_query', async (ctx) => {
     await ctx.answerCallbackQuery();
   });
