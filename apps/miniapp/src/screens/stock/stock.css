@@ -111,4 +111,8 @@
   .st-tile { padding: 6px 5px 5px; gap: 3px; }
   .st-tile-main { gap: 2px; }
   .st .search { margin-bottom: 6px; }
+  /* HF-005 after UI-17 (44 px targets): win the room back from margins and the emoji, never from tap targets */
+  .st .hdr-row .h { margin-top: 0; margin-bottom: 4px; }
+  .st .chips.scroll { margin-top: 0; margin-bottom: 6px; }
+  .st-emo { width: 32px; height: 32px; font-size: 18px; }
 }
