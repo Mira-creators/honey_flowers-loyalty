@@ -1,0 +1,41 @@
+### /run?only=batch&sizes=100,500,1000,2000,5000
+{
+  "at": "2026-12-02T18:45:44.929Z",
+  "colo": "ARN",
+  "results": {
+    "batch": {
+      "batch_100": {
+        "ok": true,
+        "ms": 69,
+        "rows_in_table": 100,
+        "rows_written": 100
+      },
+      "batch_500": {
+        "ok": true,
+        "ms": 153,
+        "rows_in_table": 500,
+        "rows_written": 500
+      },
+      "batch_1000": {
+        "ok": true,
+        "ms": 225,
+        "rows_in_table": 1000,
+        "rows_written": 1000
+      },
+      "batch_2000": {
+        "ok": true,
+        "ms": 267,
+        "rows_in_table": 2000,
+        "rows_written": 2000
+      },
+      "batch_5000": {
+        "ok": true,
+        "ms": 490,
+        "rows_in_table": 5000,
+        "rows_written": 5000
+      },
+      "group_ms": 2291
+    }
+  }
+}
+

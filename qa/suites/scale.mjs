@@ -245,8 +245,9 @@ export async function run({ clients: nClients = 2000, ops: nOps = 20000 } = {}) 
   s.check('cron: outbox drained, every queued message sent (or skipped for a client without a chat)', !obBy.pending && !obBy.failed && burnedClients.n >= pos.n, obBy);
   console.log(`  cron: outbox drained after ${guard} more daytime runs; Telegram calls ${telegram.calls.length - tgBefore}`);
   telegram.failSend = true;
-  const open = area('open risks');
-  open.check('cron: ≤ 50 D1 statements per run (only if D1 counted every statement of a batch as a query)', maxStmts <= 50, { maxStmts, note: 'one batch per run carries all writes' });
+  // M0 02.12 on real D1 (docs/qa/Проверки D1.md): a 5 000-statement batch passed on the Free plan, a batch is one query.
+  // Keep a 5x margin below the measured 5 000.
+  s.check('cron: ≤ 1 000 statements in the run\'s batch (real D1 took 5 000, M0 02.12)', maxStmts <= 1000, { maxStmts });
   const again = await qa('/cron', { hour: 10 });
   s.check('cron: an extra run after the backlog does nothing', /checked=0/.test(again.logs.join(' ')), again.logs);
   const inv2 = await checkInvariants();
