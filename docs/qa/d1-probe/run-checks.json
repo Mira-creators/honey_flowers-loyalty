@@ -1,0 +1,161 @@
+### /run?only=rollback,raise,fk,changes,params,json,rows
+{
+  "at": "2026-12-02T18:45:39.242Z",
+  "colo": "ARN",
+  "results": {
+    "rollback": {
+      "check_violation_last": {
+        "error": "CHECK constraint failed: v >= 0: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_CHECK)",
+        "rows_left": 0,
+        "expected_rows_left": 0,
+        "pass": true
+      },
+      "check_violation_middle": {
+        "error": "CHECK constraint failed: v >= 0: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_CHECK)",
+        "rows_left": 0,
+        "expected_rows_left": 0,
+        "pass": true
+      },
+      "version_guard_conflict": {
+        "error": "UNIQUE constraint failed: p_ver.client, p_ver.ver: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_PRIMARYKEY)",
+        "ledger_rows": 1,
+        "ledger_sum": 100,
+        "expected": {
+          "ledger_rows": 1,
+          "ledger_sum": 100
+        },
+        "pass": true
+      },
+      "guard_last_conflict": {
+        "error": "UNIQUE constraint failed: p_ver.client, p_ver.ver: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_PRIMARYKEY)",
+        "ledger_rows": 1,
+        "expected_ledger_rows": 1,
+        "pass": true
+      },
+      "trigger_abort_in_json_each": {
+        "error": "перерасход партии: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_TRIGGER)",
+        "movement_rows": 0,
+        "cache_total": 1000,
+        "expected": {
+          "movement_rows": 0,
+          "cache_total": 1000
+        },
+        "pass": true
+      },
+      "group_ms": 1785
+    },
+    "raise": {
+      "raised_message": "stock_ledger_immutable: журнал не меняется: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_TRIGGER)",
+      "pass": true,
+      "group_ms": 352
+    },
+    "fk": {
+      "pragma_foreign_keys": {
+        "foreign_keys": 1
+      },
+      "orphan_insert_error": "FOREIGN KEY constraint failed: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_FOREIGNKEY)",
+      "enforced": true,
+      "group_ms": 444
+    },
+    "changes": {
+      "changes_seen_by_next_statement": 2,
+      "expected": 2,
+      "pass": true,
+      "group_ms": 295
+    },
+    "params": {
+      "params_100": {
+        "ok": true,
+        "sum": 1
+      },
+      "params_101": {
+        "ok": false,
+        "error": "too many SQL variables at offset 349: SQLITE_ERROR"
+      },
+      "group_ms": 93
+    },
+    "json": {
+      "json_100kb": {
+        "ok": true,
+        "bytes": 102443,
+        "elements": 2227
+      },
+      "json_500kb": {
+        "ok": true,
+        "bytes": 512027,
+        "elements": 11131
+      },
+      "json_1900kb": {
+        "ok": true,
+        "bytes": 1945617,
+        "elements": 42296
+      },
+      "group_ms": 584
+    },
+    "rows": {
+      "insert_no_secondary_index": {
+        "rows_read": 1,
+        "rows_written": 1,
+        "changes": 1,
+        "duration_ms": 0.1337
+      },
+      "insert_3_indexes": {
+        "rows_read": 1,
+        "rows_written": 4,
+        "changes": 1,
+        "duration_ms": 0.1112
+      },
+      "update_partial_predicate_unchanged": {
+        "rows_read": 1,
+        "rows_written": 2,
+        "changes": 1,
+        "duration_ms": 0.1341
+      },
+      "update_partial_predicate_changes": {
+        "rows_read": 1,
+        "rows_written": 1,
+        "changes": 1,
+        "duration_ms": 0.1354
+      },
+      "insert_without_trigger_baseline": {
+        "rows_read": 1,
+        "rows_written": 1,
+        "changes": 1,
+        "duration_ms": 0.1355
+      },
+      "insert_with_after_trigger_first": {
+        "rows_read": 1,
+        "rows_written": 3,
+        "changes": 2,
+        "duration_ms": 0.1569
+      },
+      "insert_with_after_trigger_upsert": {
+        "rows_read": 2,
+        "rows_written": 2,
+        "changes": 2,
+        "duration_ms": 0.1602
+      },
+      "upsert_insert_path": {
+        "rows_read": 0,
+        "rows_written": 2,
+        "changes": 1,
+        "duration_ms": 0.1001
+      },
+      "upsert_update_path": {
+        "rows_read": 1,
+        "rows_written": 1,
+        "changes": 1,
+        "duration_ms": 0.1027
+      },
+      "insert_100_rows_json_each_with_trigger": {
+        "rows_read": 374,
+        "rows_written": 226,
+        "changes": 200,
+        "duration_ms": 0.3925
+      },
+      "trigger_writes_counted": true,
+      "group_ms": 1819
+    }
+  }
+}
+

@@ -5,7 +5,7 @@ import { applyOutcome, emptyOutcome, mergeOutcomes, type Outcome } from '../outc
 import type { LoyaltyRules } from '../rules.js';
 import {
   activeCardMoves,
-  balanceFromLedger,
+  balanceOf,
   cardPosition,
   deriveLevel,
   purchasesToNextReward,
@@ -13,7 +13,7 @@ import {
 } from '../state.js';
 import { localDateKey } from '../time.js';
 import type { CardMove, Channel, ClientState, PurchaseLine, PurchaseRecord, PurchaseSummary, Reward, Uzs } from '../types.js';
-import { assert, eligibleTotal, findAvailableReward, redeemCap, rewardEffect, validateLines } from './common.js';
+import { assert, assertRewardValid, eligibleTotal, findAvailableReward, redeemCap, rewardEffect, validateLines } from './common.js';
 import { settleExpiry } from './expiry.js';
 
 export interface PurchaseInput {
@@ -66,8 +66,9 @@ export function maxRedeemable(
   const reward = rewardIdToUse ? s.rewards.find((r) => r.id === rewardIdToUse) ?? null : null;
   if (reward?.type === 'discount_pct' && !rules.allowDiscountWithPoints) return 0;
   if (reward && reward.status !== 'available') return 0;
+  if (reward?.validUntil && localDateKey(now, rules.timezone) > reward.validUntil) return 0;
   const discount = rewardEffect(reward, lines, amount).discount;
-  return Math.max(0, Math.min(balanceFromLedger(s.ledger), redeemCap(rules, amount, discount)));
+  return Math.max(0, Math.min(balanceOf(s), redeemCap(rules, amount, discount)));
 }
 
 function sameRequest(p: PurchaseRecord, input: PurchaseInput, amount: Uzs): boolean {
@@ -114,12 +115,13 @@ export function applyPurchase(rules: LoyaltyRules, state: ClientState, input: Pu
   const redeem = input.redeemPoints ?? 0;
   assert(Number.isSafeInteger(redeem) && redeem >= 0, 'INVALID_INPUT', 'redeemPoints must be a non-negative integer');
   const reward = input.useRewardId ? findAvailableReward(s, input.useRewardId) : null;
+  if (reward) assertRewardValid(rules, reward, now);
   if (reward?.type === 'discount_pct' && redeem > 0 && !rules.allowDiscountWithPoints) {
     throw new LoyaltyError('DISCOUNT_WITH_POINTS_NOT_ALLOWED', 'discount gift and points cannot be combined');
   }
   const effect = rewardEffect(reward, input.lines, amount);
   const discount = effect.discount;
-  const balanceBefore = balanceFromLedger(s.ledger);
+  const balanceBefore = balanceOf(s);
   if (redeem > 0) {
     assert(redeem <= balanceBefore, 'INSUFFICIENT_BALANCE', `balance ${balanceBefore} < ${redeem}`);
     const cap = redeemCap(rules, amount, discount);
@@ -267,7 +269,8 @@ export function applyPurchase(rules: LoyaltyRules, state: ClientState, input: Pu
     cycle,
     cell,
     rewardsUnlocked: unlocked.map((r) => r.id),
-    balanceAfter: balanceFromLedger(after.ledger),
+    balanceAfter: balanceOf(after),
+    ...(rules.levels.mode === 'sticky' ? { stickyLevel: levelAfter.tier.id } : {}),
   };
   out.events = events;
   return mergeOutcomes(expiry, out);

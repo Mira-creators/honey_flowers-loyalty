@@ -29,7 +29,8 @@ export const beeAt = (filled: number): [number, number] => filled <= 0 ? START :
 
 /** `filledShown` lets the caller draw the pre-purchase state while the bee is still flying. */
 export function combSVG(th: Theme, card: CardDTO, filledShown: number, justFilled?: number) {
-  let defs = '', g = '';
+  // Soft watercolor-like honey: a vertical gradient from the theme's light amber to its honey colour.
+  let defs = `<linearGradient id="hgrad" x1="0" y1="0" x2=".35" y2="1"><stop offset="0" style="stop-color:var(--c-comb-hi)"/><stop offset=".55" style="stop-color:var(--c-comb)"/><stop offset="1" style="stop-color:var(--c-comb);stop-opacity:.85"/></linearGradient>`, g = '';
   const n = Math.min(card.cells, 10);
   for (let i = 1; i <= n; i++) {
     const [cx, cy] = POS[i];
@@ -41,6 +42,12 @@ export function combSVG(th: Theme, card: CardDTO, filledShown: number, justFille
       g += `<g class="bloom${i === justFilled ? ' pop' : ''}">${gift ? giftIcon(cx, cy) : th.bloom(cx, cy)}</g>`;
     } else if (gift) g += `<text class="c-q" x="${cx}" y="${cy + 8}" text-anchor="middle">?</text>`;
     else g += `<text class="c-num" x="${cx}" y="${cy + 4}" text-anchor="middle">${i}</text>`;
+  }
+  // UI-36: small arrows on the borders between cells show the bee's snake route (row 2 runs right to left).
+  for (let i = 1; i < n; i++) {
+    const [x1, y1] = POS[i], [x2, y2] = POS[i + 1];
+    const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, ang = Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI;
+    g += `<path class="c-route${i < filledShown ? ' done' : ''}" d="M-3.5 -4.5L2.5 0L-3.5 4.5" transform="translate(${mx.toFixed(1)},${my.toFixed(1)}) rotate(${ang.toFixed(0)})"/>`;
   }
   const [bx, by] = beeAt(filledShown);
   return `<svg id="comb" viewBox="0 0 300 200" role="img" aria-label="${filledShown} / ${card.cells}"><defs>${defs}</defs>${g}<path id="trail" class="trail" d=""/><g id="bee" transform="translate(${bx},${by})"><g class="bee-idle">${th.mascot(0.8)}</g></g></svg>`;

@@ -10,13 +10,15 @@ import {
 import {
   ConcurrencyError,
   type ClientProfile,
+  type ExtraWrites,
   type NewClient,
   type Repository,
   type RulesVersion,
+  type SavedState,
   type StaffMember,
   type VersionedState,
 } from './repository.js';
-import { nationalPart, phoneDigits } from './phone.js';
+import { nationalPart, phoneDigits, placeholderTelegramId } from './phone.js';
 
 /**
  * In-memory repository: lets apps/api run and be tested without a database.
@@ -28,6 +30,8 @@ export class InMemoryRepository implements Repository {
   private staff = new Map<number, StaffMember>();
   private states = new Map<string, VersionedState>();
   private ledgerSeq = 0;
+  /** Clients created by a base import (D1: client_imports): the only ones a Telegram user may claim. */
+  private imported = new Set<string>();
 
   constructor(opts: { rules?: LoyaltyRules; staff?: Omit<StaffMember, 'id'>[] } = {}) {
     const rules = opts.rules ?? defaultRules;
@@ -71,8 +75,11 @@ export class InMemoryRepository implements Repository {
 
   async createClient(input: NewClient): Promise<ClientProfile> {
     if (await this.findClientByTelegramId(input.telegramId)) throw new Error('telegram_id already registered');
-    const client: ClientProfile = { id: crypto.randomUUID(), birthday: null, code: '', ...input };
+    const { phoneCredit, ...rest } = input;
+    const client: ClientProfile = { id: crypto.randomUUID(), birthday: null, code: '', ...rest };
     this.clients.set(client.id, client);
+    // Л9: a card opened by staff for a phone is claimable like an imported one.
+    if (phoneCredit) this.imported.add(client.id);
     this.states.set(client.id, { state: emptyClientState(client.id, input.createdAt), version: 0 });
     return client;
   }
@@ -85,6 +92,35 @@ export class InMemoryRepository implements Repository {
     return next;
   }
 
+  async claimClient(
+    clientId: string,
+    placeholderTelegramId: number,
+    patch: { telegramId: number; name: string | null; language: string; consentAt: Date; consentVersion?: string | null },
+  ): Promise<ClientProfile | null> {
+    const c = this.clients.get(clientId);
+    if (!c || c.demo || !this.imported.has(clientId) || c.telegramId !== placeholderTelegramId || c.telegramId >= 0) return null;
+    if (await this.findClientByTelegramId(patch.telegramId)) return null;
+    const next: ClientProfile = { ...c, telegramId: patch.telegramId, name: c.name ?? patch.name, language: patch.language, consentAt: c.consentAt ?? patch.consentAt, consentVersion: patch.consentVersion ?? c.consentVersion ?? null };
+    this.clients.set(clientId, next);
+    this.imported.delete(clientId);
+    return next;
+  }
+
+  /** Tests: add a client imported from the old base (negative placeholder Telegram id). */
+  async importClient(input: { phone: string; name: string | null; createdAt: Date }): Promise<ClientProfile> {
+    const c = await this.createClient({ telegramId: placeholderTelegramId(input.phone), name: input.name, phone: input.phone, language: 'ru', consentAt: null, createdAt: input.createdAt });
+    this.imported.add(c.id);
+    return c;
+  }
+
+  /** Tests: a TEST_MODE demo client (negative id too, but never claimable). */
+  async demoClient(input: { telegramId: number; phone: string; name: string; createdAt: Date }): Promise<ClientProfile> {
+    const c = await this.createClient({ ...input, language: 'ru', consentAt: input.createdAt });
+    const demo = { ...c, demo: true };
+    this.clients.set(c.id, demo);
+    return demo;
+  }
+
   async findStaffByTelegramId(telegramId: number): Promise<StaffMember | null> {
     return this.staff.get(telegramId) ?? null;
   }
@@ -92,13 +128,20 @@ export class InMemoryRepository implements Repository {
   async loadClientState(clientId: string): Promise<VersionedState> {
     const s = this.states.get(clientId);
     if (!s) throw new Error(`client ${clientId} not found`);
-    return structuredClone(s);
+    const out = structuredClone(s);
+    out.state.birthday = this.clients.get(clientId)?.birthday ?? null;
+    return out;
   }
 
-  async saveOutcome(clientId: string, outcome: Outcome, expectedVersion: number): Promise<void> {
+  async saveOutcome(clientId: string, outcome: Outcome, expectedVersion: number, _after?: SavedState, extra?: ExtraWrites): Promise<void> {
     const s = this.states.get(clientId);
     if (!s) throw new Error(`client ${clientId} not found`);
     if (s.version !== expectedVersion) throw new ConcurrencyError();
+    // B4: other modules' writes run first; a throw aborts before anything is committed (like a D1 batch).
+    for (const w of extra ?? []) {
+      if (typeof w !== 'function') throw new Error('InMemoryRepository: extra writes must be callbacks');
+      (w as () => void)();
+    }
     const withIds: Outcome = {
       ...outcome,
       ledger: outcome.ledger.map((e) => ({ ...e, id: e.id ?? String(++this.ledgerSeq) })),

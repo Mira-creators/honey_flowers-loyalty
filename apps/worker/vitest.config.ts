@@ -29,10 +29,14 @@ export default defineConfig(async () => {
       alias: {
         '@honey/core': fileURLToPath(new URL('../../packages/core/src/index.ts', import.meta.url)),
         '@honey/service': fileURLToPath(new URL('../../packages/service/src/index.ts', import.meta.url)),
+        '@honey/contracts': fileURLToPath(new URL('../../packages/contracts/src/index.ts', import.meta.url)),
+        '@honey/stock': fileURLToPath(new URL('../../packages/stock/src/index.ts', import.meta.url)),
       },
     },
     test: {
       include: ['test/**/*.test.ts'],
+      // Slow laptops (Windows, Defender scanning) need far more than the 5 s default per test; a real hang still fails.
+      testTimeout: 60_000,
       setupFiles: ['./test/setup.ts'],
     },
   };

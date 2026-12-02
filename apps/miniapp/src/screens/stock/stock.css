@@ -1,0 +1,118 @@
+/* «Склад» screens. Layout only: every colour, font and radius comes from the theme CSS variables
+   (src/config/themes.ts), so a new brand theme applies here automatically. */
+.st-good { color: var(--c-good); }
+.st-warn { color: var(--c-accent-deep); }
+.st-bad { color: var(--c-bad); }
+
+/* builder tiles */
+.st-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); /* HF-005: 3 columns from 340 px wide */ gap: 8px; margin: 8px 0 12px; }
+.st-tile { background: var(--c-surface2); border-radius: calc(var(--r-card) * .6); padding: 8px 6px 6px; display: grid; gap: 4px; border: 1.5px solid transparent; min-width: 0; }
+.st-tile.on { border-color: var(--c-accent); background: var(--c-surface); }
+.st-tile-main { border: 0; background: none; padding: 0; display: grid; justify-items: center; gap: 4px; cursor: pointer; color: var(--c-ink); font: inherit; min-width: 0; }
+.st-emo { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-size: 21px; border: 1px solid var(--c-line); }
+.st-tile-n { font-size: 12px; font-weight: 700; line-height: 1.2; text-align: center; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.4em; }
+.st-tile-meta { font-size: 11px; color: var(--c-muted); text-align: center; }
+/* −/+ are the most tapped controls of the till: full 44 px height, as wide as the tile allows (≥ 33 px on a 320 px phone) */
+.st-step { display: grid; grid-template-columns: minmax(32px, 1fr) auto minmax(32px, 1fr); gap: 3px; align-items: center; }
+.st-step button { border: 1px solid var(--c-line); background: var(--c-surface); color: var(--c-ink); border-radius: calc(var(--r-btn) * .7); min-height: var(--tap); font: 700 18px var(--font-body); cursor: pointer; padding: 0; }
+.st-step button:disabled { opacity: .4; }
+.st-step .st-q { font-size: 14px; font-variant-numeric: tabular-nums; min-width: 22px; border-color: transparent; background: none; }
+
+/* totals block */
+.st-sum { position: sticky; bottom: 0; background: var(--c-surface); border: 1px solid var(--c-line); border-radius: var(--r-card); padding: 10px 12px 8px; box-shadow: 0 -6px 18px -12px rgba(0,0,0,.25); display: grid; gap: 4px; }
+.st-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 13.5px; }
+.st-row b { font-variant-numeric: tabular-nums; }
+.st-price { display: grid; justify-items: end; gap: 2px; }
+.st-price input { width: 140px; padding: 6px 9px; text-align: right; font-weight: 700; }
+.st-price small { font-size: 11.5px; color: var(--c-muted); }
+.st-bar { display: grid; grid-template-columns: 56px 1fr auto; gap: 8px; align-items: center; font-size: 12px; color: var(--c-muted); }
+.st-track { height: 8px; border-radius: 99px; background: var(--c-surface2); position: relative; overflow: hidden; }
+.st-track i { position: absolute; inset: 0 auto 0 0; border-radius: 99px; background: currentColor; }
+.st-track i.st-good { background: var(--c-good); } .st-track i.st-warn { background: var(--c-accent); } .st-track i.st-bad { background: var(--c-bad); }
+.st-track b { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--c-ink); opacity: .35; }
+
+/* cards: showcase, approvals */
+.st-card { background: var(--c-surface2); border-radius: calc(var(--r-card) * .7); padding: 10px 12px; display: grid; gap: 3px; }
+.st-card .s { font-size: 12.5px; }
+.st-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+.st-actions .b { justify-content: center; }
+
+/* freshness lots */
+.st-lot { display: grid; grid-template-columns: minmax(0,1fr); gap: 6px; padding: 9px 0; border-bottom: 1px solid var(--c-line); font-size: 13.5px; }
+.st-lot .s { font-size: 12px; }
+.st-lot-a { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.st-lot-a .chip { padding: 5px 10px; font-size: 12px; }
+
+/* receipt lines */
+.st-rlines { display: grid; gap: 10px; }
+.st-rline { background: var(--c-surface2); border-radius: calc(var(--r-card) * .6); padding: 8px; display: grid; gap: 6px; }
+.st-rline select, .st-rline input { margin: 0; padding: 8px 9px; font-size: 14px; }
+.st-rgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.st-rline .s { font-size: 12px; }
+.st-rline .link { justify-self: start; padding: 2px 0; min-height: 0; }
+
+/* A1: composition strip, undo, «не хватает», quick quantities */
+.st-tile.short { border-color: var(--c-bad); }
+.st-comp { display: flex; flex-wrap: wrap; gap: 4px; }
+.st-comp-i { border: 1px solid var(--c-line); background: var(--c-surface2); color: var(--c-ink); border-radius: 99px; padding: 3px 11px; min-height: var(--tap-sm); font: 600 12.5px var(--font-body); cursor: pointer; }
+.st-comp-i.short { border-color: var(--c-bad); color: var(--c-bad); }
+.st-undo { justify-self: start; padding: 6px 0; min-height: var(--tap-sm); }
+.st-short { margin: 6px 0 0; display: grid; gap: 2px; font-size: 12.5px; }
+.st-short small { color: var(--c-muted); }
+.st-presets { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 4px 0 10px; }
+.st-presets .chip { justify-content: center; min-height: 44px; font-size: 16px; font-weight: 700; }
+.tog-line { display: flex; gap: 8px; align-items: center; font-size: 13.5px; margin: 0 0 10px; }
+.tog-line input { width: auto; margin: 0; }
+.st .note-box.bad { color: var(--c-bad); font-weight: 600; }
+
+/* A3: receipt checks */
+.st-rprev { min-height: 1em; }
+.st-rw { border-radius: 10px; padding: 7px 9px; font-size: 12.5px; display: grid; gap: 4px; }
+.st-rw.warn { background: var(--c-surface); color: var(--c-accent-deep); }
+.st-rw.stop { background: var(--c-surface); color: var(--c-bad); border: 1.5px solid var(--c-bad); font-weight: 600; }
+.st-rw .tog-line { margin: 0; color: var(--c-ink); font-weight: 700; }
+.st-rhint { font-size: 13px; margin: 4px 0 8px; }
+
+/* UI-7: compact bottom panel of the builder — the tiles stay the main working area (≤ ~30 % of iPhone SE) */
+.st-sum { gap: 6px; padding: 8px 10px; }
+.st-sum .st-comp { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; align-items: center; }
+.st-sum .st-comp::-webkit-scrollbar { display: none; }
+.st-comp-i { white-space: nowrap; flex: none; min-height: 32px; }
+.st-undo-b { flex: none; margin-left: auto; min-width: 44px; min-height: 32px; border: 1px solid var(--c-line); background: var(--c-surface2); color: var(--c-ink); border-radius: 99px; font-size: 16px; cursor: pointer; }
+.st-hint { margin: 0; font-size: 13px; }
+.st-line { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
+.st-line-c { flex: none; color: var(--c-muted); }
+.st-line .st-price { flex: 1; min-width: 0; }
+.st-line .st-price input { width: 100%; margin: 0; min-height: 40px; }
+.st-more { flex: none; min-width: 52px; min-height: 40px; border: 1px solid var(--c-line); background: var(--c-surface2); color: var(--c-ink); border-radius: 10px; cursor: pointer; font-size: 13px; }
+.st-short1 { border: 0; background: none; padding: 0; text-align: left; font: 600 12.5px var(--font-body); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-details { display: grid; gap: 4px; max-height: 32vh; overflow-y: auto; }
+.st-go { display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: stretch; }
+.st-go .seg2 { margin: 0; }
+.st-go .seg2 button { padding: 0 10px; min-height: 48px; font-size: 13px; }
+.st-go .b.big { margin: 0; min-height: 48px; }
+.st-line .st-price { display: block; }
+
+/* UI-18: the receipt footer (totals + «Провести») sticks above the bottom navigation */
+.st-rfoot { position: sticky; bottom: 0; z-index: 1; background: var(--c-surface); border: 1px solid var(--c-line); border-radius: var(--r-card); padding: 8px 10px; box-shadow: 0 -6px 18px -12px rgba(0,0,0,.25); display: grid; gap: 6px; margin-top: 10px; }
+.st-rfoot .calc { margin: 0; padding: 6px 8px; }
+.st-rfoot .b.big { margin: 0; min-height: 48px; }
+.st-rfoot .st-rw, .st-rfoot .st-rhint { margin: 0; }
+
+/* A4: template composition editor */
+.st-tpq { width: 64px; margin: 0; text-align: center; min-height: 40px; }
+
+/* A8: pending write-offs on the owner's «Склад» tab */
+.tabs button { position: relative; }
+.st-tabn { position: absolute; top: 2px; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--c-bad); color: #fff; font: 700 11px/18px var(--font-body); text-align: center; }
+/* HF-005: short phones (iPhone SE, 360×640) — tiles a bit tighter so two rows fit above the panel */
+@media (max-height: 700px) {
+  .st-tiles { gap: 6px; margin-top: 6px; }
+  .st-tile { padding: 6px 5px 5px; gap: 3px; }
+  .st-tile-main { gap: 2px; }
+  .st .search { margin-bottom: 6px; }
+  /* HF-005 after UI-17 (44 px targets): win the room back from margins and the emoji, never from tap targets */
+  .st .hdr-row .h { margin-top: 0; margin-bottom: 4px; }
+  .st .chips.scroll { margin-top: 0; margin-bottom: 6px; }
+  .st-emo { width: 32px; height: 32px; font-size: 18px; }
+}

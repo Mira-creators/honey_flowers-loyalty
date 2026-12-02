@@ -1,7 +1,8 @@
 import { applyOutcome, emptyOutcome, mergeOutcomes, type Outcome } from '../outcome.js';
 import type { LoyaltyRules } from '../rules.js';
-import { balanceFromLedger } from '../state.js';
+import { balanceOf } from '../state.js';
 import type { ClientState } from '../types.js';
+import { LoyaltyError } from '../errors.js';
 import { assert } from './common.js';
 import { settleExpiry } from './expiry.js';
 
@@ -20,7 +21,14 @@ export interface ManualAdjustInput {
 export function manualAdjust(rules: LoyaltyRules, state: ClientState, input: ManualAdjustInput, now: Date): Outcome {
   assert(Number.isSafeInteger(input.amount) && input.amount !== 0, 'INVALID_INPUT', 'amount must be a non-zero integer');
   assert(input.reason?.trim(), 'INVALID_INPUT', 'reason is required');
-  if (state.ledger.some((e) => e.idempotencyKey === input.idempotencyKey)) return { ...emptyOutcome(), replayed: true };
+  const prior = state.ledger.find((e) => e.idempotencyKey === input.idempotencyKey);
+  if (prior) {
+    // same key with another amount or reason is a different operation, not a replay (audit API-14)
+    if (prior.amount !== input.amount || (prior.reason ?? '').trim() !== input.reason.trim()) {
+      throw new LoyaltyError('IDEMPOTENCY_CONFLICT', 'idempotencyKey was already used for a different adjustment');
+    }
+    return { ...emptyOutcome(), replayed: true };
+  }
   // Overdue expiry is settled first: an adjustment cannot "save" burnt points.
   const expiry = settleExpiry(rules, state, now);
   const s = applyOutcome(state, expiry);
@@ -35,6 +43,10 @@ export function manualAdjust(rules: LoyaltyRules, state: ClientState, input: Man
     idempotencyKey: input.idempotencyKey,
     createdAt: now,
   });
-  if (balanceFromLedger(s.ledger) + input.amount < 0) out.warnings.push('balance becomes negative');
+  const balance = balanceOf(s) + input.amount;
+  // a correction never takes the balance below zero: the client would see «−4 000 мёда» (audit UI-3)
+  // only a debit is refused: an old negative balance can still be repaid in parts (REV-8)
+  if (balance < 0 && input.amount < 0) throw new LoyaltyError('INSUFFICIENT_BALANCE', 'adjustment would make the balance negative', { balance: balanceOf(s) });
+  out.events.push({ type: 'points_adjusted', clientId: s.clientId, amount: input.amount, balance, reason: input.reason.trim() });
   return mergeOutcomes(expiry, out);
 }

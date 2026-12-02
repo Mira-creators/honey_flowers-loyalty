@@ -1,0 +1,40 @@
+### /subreq?n=49
+{
+  "test": "subrequests",
+  "requested": 49,
+  "completed": 49,
+  "ok": true
+}
+
+### /subreq?n=50
+{
+  "test": "subrequests",
+  "requested": 50,
+  "completed": 50,
+  "ok": true
+}
+
+### /subreq?n=51
+{
+  "test": "subrequests",
+  "requested": 51,
+  "completed": 51,
+  "ok": true
+}
+
+### /subreq?n=60
+{
+  "test": "subrequests",
+  "requested": 60,
+  "completed": 60,
+  "ok": true
+}
+
+### /subreq?n=1000
+{
+  "test": "subrequests",
+  "requested": 1000,
+  "completed": 1000,
+  "ok": true
+}
+

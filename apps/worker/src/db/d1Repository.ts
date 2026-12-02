@@ -1,5 +1,6 @@
 import {
   defaultRules,
+  localDateKey,
   LoyaltyError,
   parseRules,
   type CardMove,
@@ -16,9 +17,12 @@ import {
   phoneDigits,
   PhoneTakenError,
   type ClientProfile,
+  type LoadHint,
   type NewClient,
   type Repository,
   type RulesVersion,
+  type ExtraWrites,
+  type SavedState,
   type StaffMember,
   type StaffRole,
   type VersionedState,
@@ -33,6 +37,21 @@ import {
  * concurrent writer that loaded the same version violates the primary key, its
  * whole batch is rolled back and LoyaltyService re-runs the command on fresh state.
  */
+
+import { computeClientStats, type ClientStats } from '../lib/clientStats.js';
+import { assembleBounded, boundedStatements } from './stateLoader.js';
+import { HISTORY_PAGE, historyStmt, type HistoryCursor } from '../lib/history.js';
+import { NEXT_CHECK_CHUNK, nextCheckOn, nextChecksSql } from '../lib/expirySchedule.js';
+import {
+  addStmt,
+  byIds,
+  contributionStmts,
+  invalidateBuyersStmt,
+  ledgerStmts,
+  purchaseContribution,
+  rewardsContribution,
+  tashkentDay,
+} from '../lib/statsDaily.js';
 
 type Row = Record<string, unknown>;
 
@@ -64,7 +83,104 @@ export interface ClientContact {
   telegramId: number;
   language: string;
   name: string | null;
+  /** Demo client (TEST_MODE seeding): has no real chat, never messaged. */
+  demo: boolean;
 }
+
+/** Filters of the owner's client list (routes/owner.ts builds them from the query string). */
+export interface ClientListQuery {
+  /** Exact client code ("HF4821"). */
+  code?: string | null;
+  /** National part of a phone number (digits), matched as a substring. */
+  phone?: string | null;
+  /** Substrings of the name (any of them matches; case variants prepared by the caller). */
+  names?: string[] | null;
+  levelId?: string | null;
+  /** last_purchase_at >= this ISO instant. */
+  lastFrom?: string | null;
+  /** last_purchase_at < this ISO instant ('' = never also matches, since '' sorts first). */
+  lastBefore?: string | null;
+  /** expires_on within [from, to] (Tashkent days). */
+  expiresFrom?: string | null;
+  expiresTo?: string | null;
+  /** birthday 'MM-DD' in this list. */
+  birthdays?: string[] | null;
+  sort: 'last_purchase_desc' | 'spent_desc' | 'balance_desc' | 'name' | 'created_desc';
+  /** Keyset position: sort value and id of the last row of the previous page. */
+  after?: { value: string | number; id: string } | null;
+  limit: number;
+}
+
+/** A client list / export row: clients ⋈ client_stats. */
+export interface ClientListRow {
+  id: string;
+  name: string | null;
+  phone: string | null;
+  code: string;
+  language: string;
+  createdAt: string;
+  note: string | null;
+  balance: number;
+  spent: number;
+  purchasesCount: number;
+  lastPurchaseAt: string;
+  levelId: string;
+  giftsAvailable: number;
+  expiresOn: string;
+}
+
+/** Everything the owner's client card needs, read in one batch (a consistent snapshot). */
+export interface ClientCard {
+  client: ClientProfile;
+  note: string | null;
+  stats: ClientStats | null;
+  versioned: VersionedState;
+}
+
+function listRowFromRow(r: Row): ClientListRow {
+  return {
+    id: String(r.id),
+    name: str(r.name),
+    phone: str(r.phone),
+    code: String(r.code),
+    language: String(r.language ?? 'ru'),
+    createdAt: String(r.created_at),
+    note: str(r.note),
+    balance: num(r.balance ?? 0),
+    spent: num(r.spent ?? 0),
+    purchasesCount: num(r.purchases_count ?? 0),
+    lastPurchaseAt: String(r.last_purchase_at ?? ''),
+    levelId: String(r.level_id ?? ''),
+    giftsAvailable: num(r.gifts_available ?? 0),
+    expiresOn: String(r.expires_on ?? ''),
+  };
+}
+
+function statsFromRow(r: Row): ClientStats {
+  return {
+    balance: num(r.balance),
+    spent: num(r.spent),
+    purchasesCount: num(r.purchases_count),
+    lastPurchaseAt: String(r.last_purchase_at),
+    levelId: String(r.level_id),
+    giftsAvailable: num(r.gifts_available),
+    activityAt: String(r.activity_at),
+    expiresOn: String(r.expires_on),
+    levelSum: num(r.level_sum ?? 0),
+    levelCount: num(r.level_count ?? 0),
+  };
+}
+
+/** ORDER BY / keyset column of each sort (all DESC except name). */
+const SORTS: Record<ClientListQuery['sort'], { col: string; desc: boolean; numeric: boolean; drive: 'stats' | 'clients' }> = {
+  last_purchase_desc: { col: 's.last_purchase_at', desc: true, numeric: false, drive: 'stats' },
+  spent_desc: { col: 's.spent', desc: true, numeric: true, drive: 'stats' },
+  balance_desc: { col: 's.balance', desc: true, numeric: true, drive: 'stats' },
+  name: { col: "COALESCE(c.name, '')", desc: false, numeric: false, drive: 'clients' },
+  created_desc: { col: 'c.created_at', desc: true, numeric: false, drive: 'clients' },
+};
+
+export { SORTS as CLIENT_SORTS };
 
 function clientFromRow(r: Row): ClientProfile {
   return {
@@ -76,7 +192,9 @@ function clientFromRow(r: Row): ClientProfile {
     birthday: str(r.birthday),
     language: String(r.language ?? 'ru'),
     consentAt: dateOrNull(r.consent_at),
+    consentVersion: str(r.consent_version),
     createdAt: date(r.created_at),
+    ...(num(r.demo ?? 0) === 1 ? { demo: true } : {}),
   };
 }
 
@@ -160,6 +278,8 @@ function rewardFromRow(r: Row): Reward {
     usedIdempotencyKey: str(r.used_idempotency_key),
     unlockedAt: date(r.unlocked_at),
     usedAt: dateOrNull(r.used_at),
+    ...(r.granted_by !== null && r.granted_by !== undefined ? { grantedBy: String(r.granted_by), grantReason: str(r.grant_reason) } : {}),
+    ...(r.valid_until !== null && r.valid_until !== undefined ? { validUntil: String(r.valid_until) } : {}),
   };
 }
 
@@ -179,6 +299,12 @@ function isVersionConflict(e: unknown): boolean {
   const msg = e instanceof Error ? `${e.message} ${String((e as { cause?: unknown }).cause ?? '')}` : String(e);
   return msg.includes('client_versions') || msg.includes('stale client version');
 }
+
+/** «Склад» tables in FK-safe delete order (TEST_MODE wipe). */
+export const STOCK_TABLES = [
+  'stock_sale_lines', 'stock_sales', 'stock_bouquets', 'stock_moves', 'stock_daily', 'stock_doc_lines', 'stock_lots', 'stock_docs',
+  'stock_templates', 'stock_item_balances', 'stock_items', 'stock_suppliers', 'stock_audit_log',
+];
 
 export class D1Repository implements Repository {
   private rulesCache: RulesVersion | null = null;
@@ -219,11 +345,18 @@ export class D1Repository implements Repository {
     return Number.isFinite(v) ? Math.min(Math.max(v, 0), D1Repository.MAX_CLOCK_OFFSET_DAYS) : 0;
   }
 
-  /** TEST_MODE: set the clock offset; every client goes back to the daily job's queue. */
+  /**
+   * TEST_MODE: set the clock offset. "today" moved, so every client's next_check_on is recomputed in
+   * SQL for the new today (overdue ones become due today) in the same batch.
+   */
   async setClockOffsetDays(days: number): Promise<void> {
+    const { rules } = await this.getActiveRules();
+    const today = localDateKey(new Date(Date.now() + days * 86_400_000), rules.timezone);
     await this.db.batch([
       this.setSettingStmt('clock_offset_days', String(days)),
-      this.db.prepare('UPDATE clients SET next_check_on = NULL WHERE next_check_on IS NOT NULL'),
+      ...(await this.nextChecksStmts(rules, today)),
+      // "today" moved: cached distinct buyers of "past" windows may now include purchases to come.
+      invalidateBuyersStmt(this.db),
     ]);
   }
 
@@ -273,20 +406,39 @@ export class D1Repository implements Repository {
    * version id already exists (two owners saving at once).
    */
   async createRulesVersion(rules: LoyaltyRules, createdBy: string | null, now: Date): Promise<void> {
+    const recompute = await this.nextChecksStmts(rules, localDateKey(now, rules.timezone));
     try {
       await this.db.batch([
         this.db
           .prepare('INSERT INTO rules_versions (id, rules, active_from, created_by, created_at) VALUES (?, ?, ?, ?, ?)')
           .bind(rules.version, JSON.stringify(rules), iso(now), createdBy, iso(new Date())),
         this.setSettingStmt('rules_version', String(rules.version)),
-        // Expiry days / warning days may have changed: every client is re-checked by the next daily run.
-        this.db.prepare('UPDATE clients SET next_check_on = NULL WHERE next_check_on IS NOT NULL'),
+        // Expiry days / warning days may have changed: recompute every client's next check (set-based).
+        ...recompute,
+        // client_stats: level thresholds / expiry days may have changed (only changed rows are written).
+        ...this.statsRulesStmts(rules),
       ]);
     } catch (e) {
       if (isUniqueViolation(e, 'rules_versions')) throw new ConcurrencyError('rules were changed concurrently');
       throw e;
     }
     this.rulesCache = null;
+  }
+
+  /**
+   * Recompute clients.next_check_on of EVERY client for these rules and this Tashkent `today`, in SQL
+   * (lib/expirySchedule.ts nextChecksSql), one statement per NEXT_CHECK_CHUNK rowids: the caller puts
+   * them into its batch. One extra query (max rowid).
+   */
+  async nextChecksStmts(rules: LoyaltyRules, today: string): Promise<D1PreparedStatement[]> {
+    const max = Number((await this.db.prepare('SELECT COALESCE(MAX(rowid), 0) AS m FROM clients').first<{ m: number }>())?.m ?? 0);
+    const out: D1PreparedStatement[] = [];
+    const json = JSON.stringify(rules);
+    for (let lo = 0; lo < max || out.length === 0; lo += NEXT_CHECK_CHUNK) {
+      out.push(this.db.prepare(nextChecksSql('?1', '?2', 'clients.rowid > ?3 AND clients.rowid <= ?4')).bind(json, today, lo, lo + NEXT_CHECK_CHUNK));
+      if (lo + NEXT_CHECK_CHUNK >= max) break;
+    }
+    return out;
   }
 
   // ---------------------------------------------------------------- telegram users
@@ -346,6 +498,11 @@ export class D1Repository implements Repository {
     return r ? clientFromRow(r) : null;
   }
 
+  async findClientWithNote(id: string): Promise<{ client: ClientProfile; note: string | null } | null> {
+    const r = await this.db.prepare('SELECT * FROM clients WHERE id = ?').bind(id).first<Row>();
+    return r ? { client: clientFromRow(r), note: str(r.note) } : null;
+  }
+
   async findClientByCode(code: string): Promise<ClientProfile | null> {
     const r = await this.db.prepare('SELECT * FROM clients WHERE code = ?').bind(code.toUpperCase()).first<Row>();
     return r ? clientFromRow(r) : null;
@@ -378,17 +535,32 @@ export class D1Repository implements Repository {
   /** Creates the client with a unique short code "HF" + 4..6 digits. */
   async createClient(input: NewClient): Promise<ClientProfile> {
     const id = crypto.randomUUID();
+    // Summary row of an empty client (level = first tier), inserted together with the client.
+    const { rules } = await this.getActiveRules();
+    const empty: ClientState = {
+      clientId: id, registeredAt: input.createdAt, levelOverride: null, purchases: [], ledger: [], cardMoves: [], rewards: [], sentNotificationKeys: [],
+    };
+    const stats = computeClientStats(rules, empty, input.createdAt);
+    const nextCheck = nextCheckOn(rules, empty, input.createdAt);
     for (let attempt = 0; attempt < 15; attempt++) {
       const digits = attempt < 6 ? 4 : attempt < 11 ? 5 : 6;
       const code = `HF${randomDigits(digits)}`;
       try {
-        await this.db
-          .prepare(
-            `INSERT INTO clients (id, telegram_id, code, phone, name, language, consent_at, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-          )
-          .bind(id, input.telegramId, code, input.phone, input.name, input.language === 'uz' ? 'uz' : 'ru', isoOrNull(input.consentAt), iso(input.createdAt))
-          .run();
+        await this.db.batch([
+          this.db
+            .prepare(
+              `INSERT INTO clients (id, telegram_id, code, phone, name, language, consent_at, consent_version, created_at, next_check_on)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            )
+            .bind(id, input.telegramId, code, input.phone, input.name, input.language === 'uz' ? 'uz' : 'ru', isoOrNull(input.consentAt), input.consentVersion ?? null, iso(input.createdAt), nextCheck),
+          this.statsUpsertStmt(id, stats, input.createdAt),
+          // stats_daily (migration 0007): a client registered through Telegram is "new" on that day.
+          addStmt(this.db, tashkentDay(input.createdAt), { new_clients: 1 })!,
+          // Л9: a card staff opened for a phone without a card is claimable (migration 0011).
+          ...(input.phoneCredit
+            ? [this.db.prepare('INSERT INTO phone_credits (client_id, phone, created_by, created_at) VALUES (?, ?, ?, ?)').bind(id, input.phone, input.phoneCredit.staffId, iso(input.createdAt))]
+            : []),
+        ]);
         return (await this.findClientById(id))!;
       } catch (e) {
         if (isUniqueViolation(e, 'clients.code')) continue;
@@ -403,7 +575,7 @@ export class D1Repository implements Repository {
 
   async updateClient(
     id: string,
-    patch: Partial<Pick<ClientProfile, 'name' | 'phone' | 'language' | 'consentAt' | 'birthday'>>,
+    patch: Partial<Pick<ClientProfile, 'name' | 'phone' | 'language' | 'consentAt' | 'consentVersion' | 'birthday'>>,
   ): Promise<ClientProfile> {
     const sets: string[] = [];
     const vals: unknown[] = [];
@@ -415,6 +587,7 @@ export class D1Repository implements Repository {
     if (patch.phone !== undefined) add('phone', patch.phone);
     if (patch.language !== undefined) add('language', patch.language);
     if (patch.consentAt !== undefined) add('consent_at', isoOrNull(patch.consentAt));
+    if (patch.consentVersion !== undefined) add('consent_version', patch.consentVersion);
     if (patch.birthday !== undefined) add('birthday', patch.birthday);
     if (sets.length) {
       try {
@@ -429,9 +602,85 @@ export class D1Repository implements Repository {
     return c;
   }
 
+  /**
+   * A Telegram account takes over a client imported from the old base (migrations/0005):
+   * the negative placeholder telegram_id becomes the real one, nothing else moves. Atomic:
+   * only succeeds while the row still holds that placeholder.
+   */
+  async claimClient(
+    clientId: string,
+    placeholderTelegramId: number,
+    patch: { telegramId: number; name: string | null; language: string; consentAt: Date; consentVersion?: string | null },
+  ): Promise<ClientProfile | null> {
+    try {
+      const [upd] = await this.db.batch<Row>([
+        this.db
+          .prepare(
+            `UPDATE clients SET telegram_id = ?1, name = COALESCE(name, ?2), language = ?3, consent_at = COALESCE(consent_at, ?4),
+               consent_version = COALESCE(?7, consent_version)
+             WHERE id = ?5 AND telegram_id = ?6 AND telegram_id < 0
+               AND demo = 0                                                              -- never a demo client (also negative ids)
+               AND (EXISTS (SELECT 1 FROM client_imports i WHERE i.client_id = clients.id) -- a client created by a base import
+                    OR EXISTS (SELECT 1 FROM phone_credits p WHERE p.client_id = clients.id AND p.claimed_at IS NULL)) -- or by staff for a phone (Л9)
+               -- a staff member never takes over a card with purchases they made themselves (audit API-3: open a card
+               -- for your own phone, credit it yourself, then share your contact with the bot)
+               AND NOT EXISTS (SELECT 1 FROM purchases pu WHERE pu.client_id = clients.id
+                                 AND (pu.staff_id = 'tg:' || ?1 OR pu.staff_id IN (SELECT s.id FROM staff s WHERE s.telegram_id = ?1)))
+             RETURNING *`,
+          )
+          .bind(patch.telegramId, patch.name, patch.language === 'uz' ? 'uz' : 'ru', iso(patch.consentAt), clientId, placeholderTelegramId, patch.consentVersion ?? null),
+        // Only if the update above took the card (the client row now carries the real id).
+        this.db
+          .prepare('UPDATE phone_credits SET claimed_at = ?1 WHERE client_id = ?2 AND claimed_at IS NULL AND EXISTS (SELECT 1 FROM clients c WHERE c.id = ?2 AND c.telegram_id = ?3)')
+          .bind(iso(patch.consentAt), clientId, patch.telegramId),
+      ]);
+      const r = upd!.results[0];
+      return r ? clientFromRow(r) : null;
+    } catch (e) {
+      if (isUniqueViolation(e, 'clients.telegram_id')) return null; // this Telegram account got its own card meanwhile
+      throw e;
+    }
+  }
+
+  /** Л6: the client sets the birthday once — only while it is still empty (atomic). */
+  async setBirthdayOnce(clientId: string, birthday: string): Promise<boolean> {
+    const r = await this.db.prepare('UPDATE clients SET birthday = ?1 WHERE id = ?2 AND birthday IS NULL').bind(birthday, clientId).run();
+    return (r.meta.changes ?? 0) > 0;
+  }
+
+  /** Л9: was this client created by staff for a phone (and not claimed yet)? */
+  async isUnclaimedPhoneCredit(clientId: string): Promise<boolean> {
+    return !!(await this.db.prepare('SELECT 1 AS x FROM phone_credits WHERE client_id = ? AND claimed_at IS NULL').bind(clientId).first());
+  }
+
+  // ---------------------------------------------------------------- consent (Д1, migration 0011)
+
+  /** Consent given BEFORE registration (bot / Mini App onboarding), kept per Telegram user. */
+  async setTgConsent(telegramId: number, version: string, now: Date): Promise<void> {
+    await this.db.batch([
+      this.db
+        .prepare(
+          `INSERT INTO tg_users (telegram_id, first_name, username, language, first_seen_at, last_seen_at, consent_version, consent_at)
+           VALUES (?1, NULL, NULL, 'ru', ?2, ?2, ?3, ?2)
+           ON CONFLICT(telegram_id) DO UPDATE SET consent_version = excluded.consent_version, consent_at = excluded.consent_at`,
+        )
+        .bind(telegramId, iso(now), version),
+      // An existing client (asked once on the next open) accepts the same texts.
+      this.db.prepare('UPDATE clients SET consent_version = ?1, consent_at = ?2 WHERE telegram_id = ?3').bind(version, iso(now), telegramId),
+    ]);
+  }
+
+  async getTgConsent(telegramId: number): Promise<{ version: string; at: Date } | null> {
+    const r = await this.db.prepare('SELECT consent_version, consent_at FROM tg_users WHERE telegram_id = ?').bind(telegramId).first<Row>();
+    return r && r.consent_version ? { version: String(r.consent_version), at: date(r.consent_at) } : null;
+  }
+
   /** TEST_MODE: remove a client with all its facts (ledger delete guard lifted inside the batch). */
   async deleteClient(id: string): Promise<void> {
     await this.db.batch([
+      // stats_daily: take everything this client contributed out first (migration 0007).
+      ...contributionStmts(this.db, -1, byIds, [JSON.stringify([id])]),
+      invalidateBuyersStmt(this.db),
       this.db.prepare(`INSERT OR IGNORE INTO maintenance (flag) VALUES ('allow_ledger_delete')`),
       this.db.prepare('DELETE FROM points_ledger WHERE client_id = ?').bind(id),
       this.db.prepare('DELETE FROM card_moves WHERE client_id = ?').bind(id),
@@ -439,8 +688,12 @@ export class D1Repository implements Repository {
       this.db.prepare('DELETE FROM purchases WHERE client_id = ?').bind(id),
       this.db.prepare('DELETE FROM notification_keys WHERE client_id = ?').bind(id),
       this.db.prepare('DELETE FROM notifications_log WHERE client_id = ?').bind(id),
+      this.db.prepare('DELETE FROM outbox WHERE client_id = ?').bind(id),
       this.db.prepare('DELETE FROM important_dates WHERE client_id = ?').bind(id),
       this.db.prepare('DELETE FROM client_versions WHERE client_id = ?').bind(id),
+      this.db.prepare('DELETE FROM client_imports WHERE client_id = ?').bind(id),
+      this.db.prepare('DELETE FROM phone_credits WHERE client_id = ?').bind(id),
+      this.db.prepare('DELETE FROM client_stats WHERE client_id = ?').bind(id),
       this.db.prepare('DELETE FROM clients WHERE id = ?').bind(id),
       this.db.prepare(`DELETE FROM maintenance WHERE flag = 'allow_ledger_delete'`),
     ]);
@@ -453,7 +706,7 @@ export class D1Repository implements Repository {
 
   async clientContacts(ids: string[]): Promise<Map<string, ClientContact>> {
     const clients = await this.getClientsByIds(ids);
-    return new Map(clients.map((c) => [c.id, { id: c.id, telegramId: c.telegramId, language: c.language, name: c.name }]));
+    return new Map(clients.map((c) => [c.id, { id: c.id, telegramId: c.telegramId, language: c.language, name: c.name, demo: c.demo === true }]));
   }
 
   // ---------------------------------------------------------------- staff
@@ -573,7 +826,7 @@ export class D1Repository implements Repository {
 
   private stateStatements(clientId: string): D1PreparedStatement[] {
     return [
-      this.db.prepare('SELECT created_at, level_override, level_override_at, level_override_index FROM clients WHERE id = ?').bind(clientId),
+      this.db.prepare('SELECT created_at, birthday, level_override, level_override_at, level_override_index FROM clients WHERE id = ?').bind(clientId),
       this.db.prepare('SELECT COALESCE(MAX(version), 0) AS v FROM client_versions WHERE client_id = ?').bind(clientId),
       this.db.prepare('SELECT * FROM purchases WHERE client_id = ? ORDER BY created_at, rowid').bind(clientId),
       this.db.prepare('SELECT * FROM points_ledger WHERE client_id = ? ORDER BY rowid').bind(clientId),
@@ -583,8 +836,17 @@ export class D1Repository implements Repository {
     ];
   }
 
-  /** One round trip (a read batch = a consistent snapshot). */
-  async loadClientState(clientId: string): Promise<VersionedState> {
+  /**
+   * One round trip (a read batch = a consistent snapshot). With a `hint` (every command and view does
+   * this) the state is BOUNDED (db/stateLoader.ts, migration 0010): rows read do not grow with the
+   * client's history. Without a hint, or with `full: true`, the whole history (tests, maintenance).
+   */
+  async loadClientState(clientId: string, hint?: LoadHint & { full?: boolean }): Promise<VersionedState> {
+    if (hint && !hint.full) {
+      const got = (await this.loadClientStates([clientId], hint)).get(clientId);
+      if (!got) throw new Error(`client ${clientId} not found`);
+      return got;
+    }
     const [client, ver, purchases, ledger, moves, rewards, keys] = await this.db.batch<Row>(this.stateStatements(clientId));
     const c = client!.results[0];
     if (!c) throw new Error(`client ${clientId} not found`);
@@ -592,6 +854,7 @@ export class D1Repository implements Repository {
       clientId,
       registeredAt: date(c.created_at),
       levelOverride: overrideFromRow(c),
+      birthday: str(c.birthday),
       purchases: purchases!.results.map(purchaseFromRow),
       ledger: ledger!.results.map(ledgerFromRow),
       cardMoves: moves!.results.map(moveFromRow),
@@ -602,44 +865,81 @@ export class D1Repository implements Repository {
   }
 
   /**
-   * Daily job: clients due on `today` (clients.next_check_on IS NULL or <= today),
-   * oldest first, at most `limit`. See migrations/0003 and lib/expirySchedule.ts.
+   * A client's bounded state (unless the caller already has it) and the first history page, in ONE
+   * read batch (lib/history.ts).
+   */
+  async loadStateWithHistory(
+    clientId: string,
+    hint: LoadHint,
+    state?: ClientState,
+    limit = HISTORY_PAGE,
+  ): Promise<{ state: ClientState; historyRows: Row[] }> {
+    if (state) {
+      const { results } = await historyStmt(this.db, clientId, limit).all<Row>();
+      return { state, historyRows: results };
+    }
+    const res = await this.db.batch<Row>([historyStmt(this.db, clientId, limit), ...boundedStatements(this.db, [clientId], hint)]);
+    const { states, missing } = assembleBounded(res.slice(1) as Array<{ results: Row[] }>, D1Repository.ROW_MAPS);
+    const got = states.get(clientId) ?? (missing.length ? await this.loadClientState(clientId) : null);
+    if (!got) throw new Error(`client ${clientId} not found`);
+    return { state: got.state, historyRows: res[0]!.results };
+  }
+
+  /** One page of a client's history (owner card «Показать ещё»). */
+  async historyPage(clientId: string, before: HistoryCursor | null, limit = HISTORY_PAGE): Promise<Row[]> {
+    return (await historyStmt(this.db, clientId, limit, before).all<Row>()).results;
+  }
+
+  private static readonly ROW_MAPS = { purchase: purchaseFromRow, ledger: ledgerFromRow, move: moveFromRow, reward: rewardFromRow, override: overrideFromRow };
+
+  /**
+   * Daily job: clients due on `today` (clients.next_check_on <= today), earliest date first, at most
+   * `limit`. One range of the index clients_next_check_idx: rows read = rows returned. NULL (nothing
+   * pending) is never selected. See lib/expirySchedule.ts.
    */
   async expiryCandidates(today: string, limit: number): Promise<string[]> {
-    // Two index ranges (IS NULL, <= today) instead of an OR, so SQLite never scans the table.
     const { results } = await this.db
-      .prepare(
-        `SELECT id FROM (
-           SELECT id, next_check_on, created_at FROM clients WHERE next_check_on IS NULL
-           UNION ALL
-           SELECT id, next_check_on, created_at FROM clients WHERE next_check_on <= ?
-         ) ORDER BY next_check_on, created_at LIMIT ?`,
-      )
+      .prepare('SELECT id FROM clients WHERE next_check_on <= ? ORDER BY next_check_on LIMIT ?')
       .bind(today, limit)
       .all<{ id: string }>();
     return results.map((r) => r.id);
   }
 
-  /** Daily job: remember when each client must be looked at next (one batch). */
-  async setNextChecks(items: Array<{ clientId: string; on: string }>): Promise<void> {
-    if (!items.length) return;
-    await this.db.batch(items.map((i) => this.db.prepare('UPDATE clients SET next_check_on = ? WHERE id = ?').bind(i.on, i.clientId)));
+  /** Statement: store a client's next check date (NULL = nothing pending); writes only on a change. */
+  nextCheckStmt(clientId: string, on: string | null): D1PreparedStatement {
+    return this.db.prepare('UPDATE clients SET next_check_on = ?1 WHERE id = ?2 AND next_check_on IS NOT ?1').bind(on, clientId);
   }
 
-  /** Bulk load of several clients' states in one round trip (daily job; <= 90 ids per call). */
-  async loadClientStates(ids: string[]): Promise<Map<string, VersionedState>> {
+  /** Daily job: remember when each client must be looked at next (one batch). */
+  async setNextChecks(items: Array<{ clientId: string; on: string | null }>): Promise<void> {
+    if (!items.length) return;
+    await this.db.batch(items.map((i) => this.nextCheckStmt(i.clientId, i.on)));
+  }
+
+  /**
+   * Several clients' states in one round trip (daily job). Ids travel as ONE JSON parameter. With a
+   * `hint` the states are bounded (see loadClientState); a client without a client_stats row (should
+   * not happen) is loaded in full by a second round trip.
+   */
+  async loadClientStates(ids: string[], hint?: LoadHint & { full?: boolean }): Promise<Map<string, VersionedState>> {
+    if (ids.length && hint && !hint.full) {
+      const res = await this.db.batch<Row>(boundedStatements(this.db, ids, hint));
+      const { states, missing } = assembleBounded(res, D1Repository.ROW_MAPS);
+      if (missing.length) for (const [id, v] of await this.loadClientStates(missing)) states.set(id, v);
+      return states;
+    }
     const out = new Map<string, VersionedState>();
     if (!ids.length) return out;
-    if (ids.length > 90) throw new Error('loadClientStates: at most 90 ids per call (D1 bound parameter limit)');
-    const ph = ids.map(() => '?').join(',');
+    const json = JSON.stringify(ids);
+    const ph = 'SELECT value FROM json_each(?1)';
     const [clients, versions, purchases, ledger, moves, rewards, keys] = await this.db.batch<Row>([
-      this.db.prepare(`SELECT id, created_at, level_override, level_override_at, level_override_index FROM clients WHERE id IN (${ph})`).bind(...ids),
-      this.db.prepare(`SELECT client_id, MAX(version) AS v FROM client_versions WHERE client_id IN (${ph}) GROUP BY client_id`).bind(...ids),
-      this.db.prepare(`SELECT * FROM purchases WHERE client_id IN (${ph}) ORDER BY created_at, rowid`).bind(...ids),
-      this.db.prepare(`SELECT * FROM points_ledger WHERE client_id IN (${ph}) ORDER BY rowid`).bind(...ids),
-      this.db.prepare(`SELECT * FROM card_moves WHERE client_id IN (${ph}) ORDER BY id`).bind(...ids),
-      this.db.prepare(`SELECT * FROM rewards WHERE client_id IN (${ph}) ORDER BY rowid`).bind(...ids),
-      this.db.prepare(`SELECT client_id, key FROM notification_keys WHERE client_id IN (${ph}) ORDER BY rowid`).bind(...ids),
+      this.db.prepare(`SELECT id, created_at, birthday, level_override, level_override_at, level_override_index FROM clients WHERE id IN (${ph})`).bind(json),
+      this.db.prepare(`SELECT client_id, MAX(version) AS v FROM client_versions WHERE client_id IN (${ph}) GROUP BY client_id`).bind(json),
+      this.db.prepare(`SELECT * FROM purchases WHERE client_id IN (${ph}) ORDER BY created_at, rowid`).bind(json),
+      this.db.prepare(`SELECT * FROM points_ledger WHERE client_id IN (${ph}) ORDER BY rowid`).bind(json),
+      this.db.prepare(`SELECT * FROM card_moves WHERE client_id IN (${ph}) ORDER BY id`).bind(json),
+      this.db.prepare(`SELECT * FROM rewards WHERE client_id IN (${ph}) ORDER BY rowid`).bind(json),
+      this.db.prepare(`SELECT client_id, key FROM notification_keys WHERE client_id IN (${ph}) ORDER BY rowid`).bind(json),
     ]);
     for (const c of clients!.results) {
       const id = String(c.id);
@@ -649,6 +949,7 @@ export class D1Repository implements Repository {
           clientId: id,
           registeredAt: date(c.created_at),
           levelOverride: overrideFromRow(c),
+          birthday: str(c.birthday),
           purchases: [],
           ledger: [],
           cardMoves: [],
@@ -674,55 +975,42 @@ export class D1Repository implements Repository {
    * Persist an outcome atomically with an optimistic version check.
    * Statement order respects foreign keys: purchase before its ledger rows / card moves.
    */
-  async saveOutcome(clientId: string, o: Outcome, expectedVersion: number): Promise<void> {
+  async saveOutcome(clientId: string, o: Outcome, expectedVersion: number, after?: SavedState, extra?: ExtraWrites): Promise<void> {
     if (o.replayed) return;
+    try {
+      // B4: other modules' statements (stock sale) go into the SAME batch after the version check:
+      // a conflict or any failing statement rolls back the loyalty facts and these writes together.
+      await this.db.batch([...this.outcomeStmts(clientId, o, expectedVersion, after), ...((extra ?? []) as D1PreparedStatement[])]);
+    } catch (e) {
+      throw D1Repository.mapWriteError(e);
+    }
+  }
+
+  /** Version conflict → ConcurrencyError, duplicate purchase key → IDEMPOTENCY_CONFLICT, else as is. */
+  static mapWriteError(e: unknown): unknown {
+    if (isVersionConflict(e)) return new ConcurrencyError();
+    if (isUniqueViolation(e, 'purchases.idempotency_key')) {
+      return new LoyaltyError('IDEMPOTENCY_CONFLICT', 'idempotencyKey was already used for another client');
+    }
+    return e;
+  }
+
+  /**
+   * The statements of saveOutcome (version check first). The daily job concatenates several
+   * clients' statements into ONE batch (cron.ts); a conflict then rolls back the whole batch.
+   */
+  outcomeStmts(clientId: string, o: Outcome, expectedVersion: number, after?: SavedState): D1PreparedStatement[] {
     const db = this.db;
     const stmts: D1PreparedStatement[] = [
       db.prepare('INSERT INTO client_versions (client_id, version) VALUES (?, ?)').bind(clientId, expectedVersion + 1),
     ];
-    if (o.purchase) {
-      const p = o.purchase;
-      stmts.push(
-        db
-          .prepare(
-            `INSERT INTO purchases (id, client_id, staff_id, amount, lines, channel, points_redeemed, discount_applied,
-               reward_used_id, idempotency_key, rules_version_id, result, status, reversed_reason, reversed_by, reversed_at, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT(id) DO UPDATE SET
-               status = excluded.status, reversed_reason = excluded.reversed_reason,
-               reversed_by = excluded.reversed_by, reversed_at = excluded.reversed_at, result = excluded.result`,
-          )
-          .bind(
-            p.id,
-            clientId,
-            p.staffId,
-            p.amount,
-            JSON.stringify(p.lines),
-            p.channel,
-            p.pointsRedeemed,
-            p.discountApplied,
-            p.rewardUsedId,
-            p.idempotencyKey,
-            p.rulesVersion,
-            p.result ? JSON.stringify(p.result) : null,
-            p.status,
-            p.reversedReason,
-            p.reversedBy,
-            isoOrNull(p.reversedAt),
-            iso(p.createdAt),
-          ),
-      );
-    }
-    for (const e of o.ledger) {
-      stmts.push(
-        db
-          .prepare(
-            `INSERT INTO points_ledger (id, client_id, type, amount, purchase_id, staff_id, reason, idempotency_key, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          )
-          .bind(e.id ?? crypto.randomUUID(), clientId, e.type, e.amount, e.purchaseId, e.staffId, e.reason, e.idempotencyKey ?? null, iso(e.createdAt)),
-      );
-    }
+    // stats_daily (migration 0007): rows whose status may change contribute −before … +after.
+    const purchaseDay = o.purchase ? tashkentDay(o.purchase.createdAt) : null;
+    const giftIds = [...new Set([...o.rewardsUpdated, ...o.rewardsUnlocked].map((r) => r.id))];
+    if (o.purchase) stmts.push(...purchaseContribution(db, -1, o.purchase.id, clientId, purchaseDay!));
+    stmts.push(...rewardsContribution(db, -1, giftIds));
+    if (o.purchase) stmts.push(this.purchaseUpsertStmt(clientId, o.purchase));
+    for (const e of o.ledger) stmts.push(this.ledgerInsertStmt(clientId, e));
     for (const m of o.cardMovesReverted) {
       stmts.push(
         db
@@ -733,13 +1021,7 @@ export class D1Repository implements Repository {
           .bind(iso(m.revertedAt ?? new Date(0)), clientId, m.purchaseId, m.cycle, m.cell, m.reason),
       );
     }
-    for (const m of o.cardMoves) {
-      stmts.push(
-        db
-          .prepare('INSERT INTO card_moves (client_id, purchase_id, cycle, cell, reason, reverted_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-          .bind(clientId, m.purchaseId, m.cycle, m.cell, m.reason, isoOrNull(m.revertedAt), iso(m.createdAt)),
-      );
-    }
+    for (const m of o.cardMoves) stmts.push(this.cardMoveInsertStmt(clientId, m));
     for (const r of o.rewardsUpdated) {
       stmts.push(
         db
@@ -747,31 +1029,7 @@ export class D1Repository implements Repository {
           .bind(r.status, r.usedInPurchase, r.usedIdempotencyKey ?? null, isoOrNull(r.usedAt), r.id, clientId),
       );
     }
-    for (const r of o.rewardsUnlocked) {
-      stmts.push(
-        db
-          .prepare(
-            `INSERT INTO rewards (id, client_id, cycle, cell, type, value, title, status, unlocked_by_purchase, used_in_purchase,
-               used_idempotency_key, unlocked_at, used_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          )
-          .bind(
-            r.id,
-            clientId,
-            r.cycle,
-            r.cell,
-            r.type,
-            r.value,
-            r.title,
-            r.status,
-            r.unlockedByPurchase,
-            r.usedInPurchase,
-            r.usedIdempotencyKey ?? null,
-            iso(r.unlockedAt),
-            isoOrNull(r.usedAt),
-          ),
-      );
-    }
+    for (const r of o.rewardsUnlocked) stmts.push(this.rewardInsertStmt(clientId, r));
     if (o.levelOverride !== undefined) {
       stmts.push(
         db
@@ -780,23 +1038,98 @@ export class D1Repository implements Repository {
       );
     }
     const keyAt = iso(new Date());
-    for (const k of o.notificationKeys) {
-      stmts.push(db.prepare('INSERT OR IGNORE INTO notification_keys (client_id, key, created_at) VALUES (?, ?, ?)').bind(clientId, k, keyAt));
-    }
-    // Any change of the facts that drive expiry (purchase, credit, refund, reset) sends the
-    // client back to the daily job's queue; the job then stores the next relevant date.
-    if (o.purchase || o.ledger.length || o.cardMoves.length || o.levelOverride !== undefined) {
-      stmts.push(db.prepare('UPDATE clients SET next_check_on = NULL WHERE id = ?').bind(clientId));
-    }
-    try {
-      await db.batch(stmts);
-    } catch (e) {
-      if (isVersionConflict(e)) throw new ConcurrencyError();
-      if (isUniqueViolation(e, 'purchases.idempotency_key')) {
-        throw new LoyaltyError('IDEMPOTENCY_CONFLICT', 'idempotencyKey was already used for another client');
-      }
-      throw e;
-    }
+    for (const k of o.notificationKeys) stmts.push(this.notificationKeyInsertStmt(clientId, k, keyAt));
+    // The daily job's schedule (lib/expirySchedule.ts), computed precisely from the state after
+    // this write: the next reminder / expiry date, or NULL if nothing is pending. Without the
+    // after-state the client is simply due today (the job then stores the exact date).
+    if (after) stmts.push(this.nextCheckStmt(clientId, nextCheckOn(after.rules, after.state, after.now)));
+    else stmts.push(db.prepare('UPDATE clients SET next_check_on = ?1 WHERE id = ?2').bind(new Date(Date.now() + 5 * 3_600_000).toISOString().slice(0, 10), clientId));
+    if (o.purchase) stmts.push(...purchaseContribution(db, 1, o.purchase.id, clientId, purchaseDay!), invalidateBuyersStmt(db, purchaseDay!));
+    stmts.push(...rewardsContribution(db, 1, giftIds), ...ledgerStmts(db, o.ledger));
+    // Denormalized summary for the owner's client list, in the SAME transaction as the facts.
+    if (after) stmts.push(this.statsUpsertStmt(clientId, computeClientStats(after.rules, after.state, after.now), after.now));
+    else stmts.push(this.statsFromSqlStmt(clientId));
+    return stmts;
+  }
+
+  // ---------------------------------------------------------------- row statements (saveOutcome, demo seeding)
+
+  /** Insert a purchase, or update its status/result if it exists (reversal). */
+  purchaseUpsertStmt(clientId: string, p: PurchaseRecord): D1PreparedStatement {
+    return this.db
+      .prepare(
+        `INSERT INTO purchases (id, client_id, staff_id, amount, lines, channel, points_redeemed, discount_applied,
+           reward_used_id, idempotency_key, rules_version_id, result, status, reversed_reason, reversed_by, reversed_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           status = excluded.status, reversed_reason = excluded.reversed_reason,
+           reversed_by = excluded.reversed_by, reversed_at = excluded.reversed_at, result = excluded.result`,
+      )
+      .bind(
+        p.id,
+        clientId,
+        p.staffId,
+        p.amount,
+        JSON.stringify(p.lines),
+        p.channel,
+        p.pointsRedeemed,
+        p.discountApplied,
+        p.rewardUsedId,
+        p.idempotencyKey,
+        p.rulesVersion,
+        p.result ? JSON.stringify(p.result) : null,
+        p.status,
+        p.reversedReason,
+        p.reversedBy,
+        isoOrNull(p.reversedAt),
+        iso(p.createdAt),
+      );
+  }
+
+  ledgerInsertStmt(clientId: string, e: LedgerEntry): D1PreparedStatement {
+    return this.db
+      .prepare(
+        `INSERT INTO points_ledger (id, client_id, type, amount, purchase_id, staff_id, reason, idempotency_key, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(e.id ?? crypto.randomUUID(), clientId, e.type, e.amount, e.purchaseId, e.staffId, e.reason, e.idempotencyKey ?? null, iso(e.createdAt));
+  }
+
+  cardMoveInsertStmt(clientId: string, m: CardMove): D1PreparedStatement {
+    return this.db
+      .prepare('INSERT INTO card_moves (client_id, purchase_id, cycle, cell, reason, reverted_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .bind(clientId, m.purchaseId, m.cycle, m.cell, m.reason, isoOrNull(m.revertedAt), iso(m.createdAt));
+  }
+
+  rewardInsertStmt(clientId: string, r: Reward): D1PreparedStatement {
+    return this.db
+      .prepare(
+        `INSERT INTO rewards (id, client_id, cycle, cell, type, value, title, status, unlocked_by_purchase, used_in_purchase,
+           used_idempotency_key, unlocked_at, used_at, granted_by, grant_reason, valid_until)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(
+        r.id,
+        clientId,
+        r.cycle,
+        r.cell,
+        r.type,
+        r.value,
+        r.title,
+        r.status,
+        r.unlockedByPurchase,
+        r.usedInPurchase,
+        r.usedIdempotencyKey ?? null,
+        iso(r.unlockedAt),
+        isoOrNull(r.usedAt),
+        r.grantedBy ?? null,
+        r.grantReason ?? null,
+        r.validUntil ?? null,
+      );
+  }
+
+  notificationKeyInsertStmt(clientId: string, key: string, at: string): D1PreparedStatement {
+    return this.db.prepare('INSERT OR IGNORE INTO notification_keys (client_id, key, created_at) VALUES (?, ?, ?)').bind(clientId, key, at);
   }
 
   async findPurchaseById(purchaseId: string): Promise<PurchaseRecord | null> {
@@ -814,6 +1147,261 @@ export class D1Repository implements Repository {
     return r ? rewardFromRow(r) : null;
   }
 
+  // ---------------------------------------------------------------- client summaries (client_stats, migration 0004)
+
+  statsUpsertStmt(clientId: string, st: ClientStats, now: Date): D1PreparedStatement {
+    return this.db
+      .prepare(
+        `INSERT INTO client_stats (client_id, balance, spent, purchases_count, last_purchase_at, level_id, gifts_available, activity_at, expires_on, updated_at, level_sum, level_count)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(client_id) DO UPDATE SET
+           balance = excluded.balance, spent = excluded.spent, purchases_count = excluded.purchases_count,
+           last_purchase_at = excluded.last_purchase_at, level_id = excluded.level_id, gifts_available = excluded.gifts_available,
+           activity_at = excluded.activity_at, expires_on = excluded.expires_on, updated_at = excluded.updated_at,
+           level_sum = excluded.level_sum, level_count = excluded.level_count`,
+      )
+      .bind(clientId, st.balance, st.spent, st.purchasesCount, st.lastPurchaseAt, st.levelId, st.giftsAvailable, st.activityAt, st.expiresOn, iso(now), st.levelSum, st.levelCount);
+  }
+
+  /**
+   * Fallback when a caller saves an outcome without the after-state: refresh the columns
+   * SQL can derive cheaply from this client's rows (level / expiry stay until the next full write).
+   */
+  private statsFromSqlStmt(clientId: string): D1PreparedStatement {
+    return this.db
+      .prepare(
+        `UPDATE client_stats SET
+           balance = COALESCE((SELECT SUM(amount) FROM points_ledger WHERE client_id = ?1), 0),
+           purchases_count = (SELECT COUNT(*) FROM purchases WHERE client_id = ?1 AND status = 'active'),
+           last_purchase_at = COALESCE((SELECT MAX(created_at) FROM purchases WHERE client_id = ?1 AND status = 'active'), ''),
+           gifts_available = (SELECT COUNT(*) FROM rewards WHERE client_id = ?1 AND status = 'available'),
+           level_sum = COALESCE((SELECT SUM(p.amount) FROM purchases p JOIN clients c ON c.id = p.client_id WHERE p.client_id = ?1 AND p.status = 'active'
+                                 AND (c.level_override_at IS NULL OR p.created_at >= c.level_override_at)), 0),
+           level_count = (SELECT COUNT(*) FROM purchases p JOIN clients c ON c.id = p.client_id WHERE p.client_id = ?1 AND p.status = 'active'
+                          AND (c.level_override_at IS NULL OR p.created_at >= c.level_override_at))
+         WHERE client_id = ?1`,
+      )
+      .bind(clientId);
+  }
+
+  /** New rules version: recompute level_id (from spent / override) and expires_on (from activity_at) in SQL. */
+  private statsRulesStmts(rules: LoyaltyRules): D1PreparedStatement[] {
+    // Sticky levels keep the level reached (if its tier still exists); the engine heals the rest on the
+    // next write / card open / daily job.
+    const level = `(SELECT json_extract(t.value, '$.id') FROM json_each(?1, '$.levels.tiers') t
+        WHERE CAST(json_extract(t.value, '$.threshold') AS INTEGER) <= client_stats.spent
+           OR json_extract(t.value, '$.id') = (SELECT level_override FROM clients WHERE id = client_stats.client_id)
+           OR (json_extract(?1, '$.levels.mode') = 'sticky' AND json_extract(t.value, '$.id') = client_stats.level_id)
+        ORDER BY CAST(json_extract(t.value, '$.threshold') AS INTEGER) DESC LIMIT 1)`;
+    const exp = `date(activity_at, '+5 hours', '+' || (?1 - 1) || ' days')`;
+    return [
+      this.db.prepare(`UPDATE client_stats SET level_id = ${level} WHERE level_id IS NOT ${level}`).bind(JSON.stringify(rules)),
+      this.db
+        .prepare(`UPDATE client_stats SET expires_on = ${exp} WHERE balance > 0 AND activity_at <> '' AND expires_on IS NOT ${exp}`)
+        .bind(rules.expiry.expiryDays),
+    ];
+  }
+
+  /**
+   * One page of the owner's client list: clients ⋈ client_stats, keyset pagination on
+   * (sort column, id). The join order is forced (CROSS JOIN) so SQLite walks the index of
+   * the sort column and stops after `limit` rows: O(page), not O(clients). Free-text filters
+   * (name / phone substring) may scan further until the page is full.
+   */
+  async listClients(q: ClientListQuery): Promise<ClientListRow[]> {
+    const sort = SORTS[q.sort];
+    const where: string[] = [];
+    const vals: unknown[] = [];
+    const add = (sql: string, ...v: unknown[]) => {
+      where.push(sql);
+      vals.push(...v);
+    };
+    // Filter columns are prefixed with unary "+" so SQLite never picks a filter index and then
+    // sorts every match: it always walks the sort index and stops after `limit` matches.
+    if (q.code) add('c.code = ?', q.code);
+    if (q.phone) add(`c.phone IS NOT NULL AND instr(replace(c.phone, '+', ''), ?) > 0`, q.phone);
+    if (q.names?.length) add(`(${q.names.map(() => 'instr(c.name, ?) > 0').join(' OR ')})`, ...q.names);
+    if (q.levelId) add('+s.level_id = ?', q.levelId);
+    if (q.lastFrom) add('+s.last_purchase_at >= ?', q.lastFrom);
+    if (q.lastBefore) add('+s.last_purchase_at < ?', q.lastBefore);
+    if (q.expiresFrom) add(`+s.expires_on <> '' AND +s.expires_on >= ?`, q.expiresFrom);
+    if (q.expiresTo) add(`+s.expires_on <> '' AND +s.expires_on <= ?`, q.expiresTo);
+    if (q.birthdays?.length) add(`substr(c.birthday, 6, 5) IN (${q.birthdays.map(() => '?').join(',')})`, ...q.birthdays);
+    if (q.after) add(`(${sort.col}, c.id) ${sort.desc ? '<' : '>'} (?, ?)`, q.after.value, q.after.id);
+    const dir = sort.desc ? 'DESC' : 'ASC';
+    // The id tie-breaker uses the column of the driving table so the (col, id) index serves the ORDER BY.
+    // An exact code matches at most one client: drive from the unique index of clients.code.
+    const drive = q.code ? 'clients' : sort.drive;
+    const idCol = drive === 'stats' ? 's.client_id' : 'c.id';
+    const from = drive === 'stats'
+      ? 'client_stats s CROSS JOIN clients c ON c.id = s.client_id'
+      : 'clients c CROSS JOIN client_stats s ON s.client_id = c.id';
+    const sql = `SELECT c.id, c.name, c.phone, c.code, c.language, c.created_at, c.note,
+        s.balance, s.spent, s.purchases_count, s.last_purchase_at, s.level_id, s.gifts_available, s.expires_on
+      FROM ${from}
+      ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+      ORDER BY ${sort.col} ${dir}, ${idCol} ${dir} LIMIT ?`;
+    const { results } = await this.db.prepare(sql).bind(...vals, q.limit).all<Row>();
+    return results.map(listRowFromRow);
+  }
+
+  /** Client profile + note + stored summary + BOUNDED engine state, one read batch (consistent snapshot). */
+  async loadClientCard(id: string, hint: LoadHint = {}): Promise<ClientCard | null> {
+    const [client, stats, ...rest] = await this.db.batch<Row>([
+      this.db.prepare('SELECT * FROM clients WHERE id = ?').bind(id),
+      this.db.prepare('SELECT * FROM client_stats WHERE client_id = ?').bind(id),
+      ...boundedStatements(this.db, [id], hint),
+    ]);
+    const c = client!.results[0];
+    if (!c) return null;
+    const { states } = assembleBounded(rest as Array<{ results: Row[] }>, D1Repository.ROW_MAPS);
+    const versioned = states.get(id) ?? (await this.loadClientState(id));
+    return {
+      client: clientFromRow(c),
+      note: str(c.note),
+      stats: stats!.results[0] ? statsFromRow(stats!.results[0]) : null,
+      versioned,
+    };
+  }
+
+  /**
+   * Self-healing: rewrite a client's summary computed from the full state of `version`,
+   * only if nobody saved a newer version meanwhile (a newer save wrote newer stats).
+   */
+  async healStats(clientId: string, stats: ClientStats, version: number, now: Date): Promise<void> {
+    await this.db
+      .prepare(
+        `INSERT INTO client_stats (client_id, balance, spent, purchases_count, last_purchase_at, level_id, gifts_available, activity_at, expires_on, updated_at, level_sum, level_count)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?12, ?13
+         WHERE (SELECT COALESCE(MAX(version), 0) FROM client_versions WHERE client_id = ?1) = ?11
+         ON CONFLICT(client_id) DO UPDATE SET
+           balance = excluded.balance, spent = excluded.spent, purchases_count = excluded.purchases_count,
+           last_purchase_at = excluded.last_purchase_at, level_id = excluded.level_id, gifts_available = excluded.gifts_available,
+           activity_at = excluded.activity_at, expires_on = excluded.expires_on, updated_at = excluded.updated_at,
+           level_sum = excluded.level_sum, level_count = excluded.level_count`,
+      )
+      .bind(clientId, stats.balance, stats.spent, stats.purchasesCount, stats.lastPurchaseAt, stats.levelId, stats.giftsAvailable, stats.activityAt, stats.expiresOn, iso(now), version, stats.levelSum, stats.levelCount)
+      .run();
+  }
+
+  /**
+   * Rebuild stats_daily from the raw rows (tests / maintenance: fixtures written with raw SQL).
+   * O(all rows): never on a request path.
+   */
+  async rebuildDailyStats(): Promise<void> {
+    await this.db.batch([
+      this.db.prepare('DELETE FROM stats_daily'),
+      invalidateBuyersStmt(this.db),
+      ...contributionStmts(this.db, 1, () => '1'),
+    ]);
+  }
+
+  /** Returns false if the client does not exist. */
+  async setClientNote(id: string, note: string | null): Promise<boolean> {
+    const r = await this.db.prepare('UPDATE clients SET note = ? WHERE id = ?').bind(note, id).run();
+    return (r.meta.changes ?? 0) > 0;
+  }
+
+  // ---------------------------------------------------------------- CSV export
+
+  /** One-time export link; expired links are pruned in the same batch. */
+  async createExportLink(token: string, kind: string, params: Record<string, string>, createdBy: string, now: Date, expiresAt: Date): Promise<void> {
+    await this.db.batch([
+      this.db.prepare('DELETE FROM export_links WHERE expires_at < ?').bind(iso(now)),
+      this.db
+        .prepare('INSERT INTO export_links (token, kind, params, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .bind(token, kind, JSON.stringify(params), createdBy, iso(now), iso(expiresAt)),
+    ]);
+  }
+
+  /**
+   * Atomically marks a link used; null if unknown, expired, already used or made for another
+   * file (`kind`): a link opened on the wrong export path is NOT consumed.
+   */
+  async consumeExportLink(token: string, now: Date, kind: string): Promise<{ kind: string; params: Record<string, string> } | null> {
+    const r = await this.db
+      .prepare('UPDATE export_links SET used_at = ?1 WHERE token = ?2 AND kind = ?3 AND used_at IS NULL AND expires_at > ?1 RETURNING kind, params')
+      .bind(iso(now), token, kind)
+      .first<{ kind: string; params: string }>();
+    return r ? { kind: r.kind, params: JSON.parse(r.params) as Record<string, string> } : null;
+  }
+
+  /** Clients for the CSV export in registration order, keyset after (createdAt, id). */
+  async exportClientsChunk(after: { createdAt: string; id: string } | null, limit: number): Promise<ClientListRow[]> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT c.id, c.name, c.phone, c.code, c.language, c.created_at, c.note,
+           s.balance, s.spent, s.purchases_count, s.last_purchase_at, s.level_id, s.gifts_available, s.expires_on
+         FROM clients c LEFT JOIN client_stats s ON s.client_id = c.id
+         WHERE (c.created_at, c.id) > (?, ?)
+         ORDER BY c.created_at, c.id LIMIT ?`,
+      )
+      .bind(after?.createdAt ?? '', after?.id ?? '', limit)
+      .all<Row>();
+    return results.map(listRowFromRow);
+  }
+
+  /**
+   * Operations in [?1, ?2) strictly after (?1, ?3): one SELECT per source, each through its
+   * time index. With `limit` every source takes only its first ?4 rows, so a chunk reads
+   * O(limit) rows however long the range is.
+   */
+  private static opsRange(limited: boolean): string {
+    const lim = (at: string, id: string) => (limited ? ` ORDER BY ${at}, ${id} LIMIT ?4` : '');
+    const wrap = (sql: string) => (limited ? `SELECT * FROM (${sql})` : sql);
+    return [
+      wrap(`SELECT p.id AS id, p.created_at AS at, 'purchase' AS kind,
+        (SELECT COALESCE(SUM(l.amount), 0) FROM points_ledger l WHERE l.purchase_id = p.id AND l.type IN ('accrual', 'redeem')) AS points,
+        p.client_id AS client_id, p.staff_id AS staff_id, p.amount AS purchase_amount, p.status AS status, NULL AS reason
+      FROM purchases p WHERE p.created_at >= ?1 AND p.created_at < ?2 AND (p.created_at > ?1 OR p.id > ?3)${lim('p.created_at', 'p.id')}`),
+      wrap(`SELECT 'rev-' || p.id AS id, p.reversed_at AS at, 'reversal' AS kind,
+        (SELECT COALESCE(SUM(l.amount), 0) FROM points_ledger l WHERE l.purchase_id = p.id AND l.type = 'reversal') AS points,
+        p.client_id AS client_id, p.reversed_by AS staff_id, p.amount AS purchase_amount, p.status AS status, p.reversed_reason AS reason
+      FROM purchases p WHERE p.status = 'reversed' AND p.reversed_at >= ?1 AND p.reversed_at < ?2
+        AND (p.reversed_at > ?1 OR 'rev-' || p.id > ?3)${lim('p.reversed_at', "'rev-' || p.id")}`),
+      wrap(`SELECT l.id AS id, l.created_at AS at,
+        CASE l.type WHEN 'welcome' THEN 'welcome' WHEN 'redeem' THEN 'redeem' WHEN 'expire' THEN 'expire' ELSE 'manual' END AS kind,
+        l.amount AS points, l.client_id AS client_id, l.staff_id AS staff_id, NULL AS purchase_amount, NULL AS status,
+        CASE WHEN l.type = 'manual_adjust' THEN l.reason END AS reason
+      FROM points_ledger l WHERE l.purchase_id IS NULL AND l.created_at >= ?1 AND l.created_at < ?2
+        AND (l.created_at > ?1 OR l.id > ?3)${lim('l.created_at', 'l.id')}`),
+      wrap(`SELECT 'gift-' || r.id AS id, r.used_at AS at, 'gift_used' AS kind, 0 AS points, r.client_id AS client_id,
+        NULL AS staff_id, NULL AS purchase_amount, NULL AS status, r.title AS reason
+      FROM rewards r WHERE r.status = 'used' AND r.used_in_purchase IS NULL AND r.used_at >= ?1 AND r.used_at < ?2
+        AND (r.used_at > ?1 OR 'gift-' || r.id > ?3)${lim('r.used_at', "'gift-' || r.id")}`),
+      // Gifts the owner granted without a purchase (migration 0006, partial index rewards_granted_idx).
+      wrap(`SELECT 'granted-' || r.id AS id, r.unlocked_at AS at, 'gift_granted' AS kind, 0 AS points, r.client_id AS client_id,
+        r.granted_by AS staff_id, NULL AS purchase_amount, NULL AS status, r.title || COALESCE(': ' || r.grant_reason, '') AS reason
+      FROM rewards r WHERE r.granted_by IS NOT NULL AND r.unlocked_at >= ?1 AND r.unlocked_at < ?2
+        AND (r.unlocked_at > ?1 OR 'granted-' || r.id > ?3)${lim('r.unlocked_at', "'granted-' || r.id")}`),
+    ].join('\n      UNION ALL\n      ');
+  }
+
+  async countOperations(fromIso: string, toIso: string): Promise<number> {
+    const r = await this.db.prepare(`SELECT COUNT(*) AS n FROM (${D1Repository.opsRange(false)})`).bind(fromIso, toIso, '').first<{ n: number }>();
+    return num(r?.n ?? 0);
+  }
+
+  /**
+   * One chunk of operations, oldest first, strictly after (afterAt, afterId) and before toIso.
+   * Client fields and actor names are joined in, so a chunk is exactly one query.
+   */
+  async operationsChunk(afterAt: string, afterId: string, toIso: string, limit: number): Promise<Row[]> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT x.*, c.name AS client_name, c.code AS client_code, c.phone AS client_phone,
+           COALESCE(st.name, CASE WHEN tu.telegram_id IS NOT NULL THEN COALESCE(tu.first_name, 'Тестер') || ' (тест)' END) AS staff_name
+         FROM (${D1Repository.opsRange(true)} ORDER BY at, id LIMIT ?4) x
+         JOIN clients c ON c.id = x.client_id
+         LEFT JOIN staff st ON st.id = x.staff_id
+         LEFT JOIN tg_users tu ON x.staff_id LIKE 'tg:%' AND tu.telegram_id = CAST(substr(x.staff_id, 4) AS INTEGER)
+         ORDER BY x.at, x.id`,
+      )
+      .bind(afterAt, toIso, afterId, limit)
+      .all<Row>();
+    return results;
+  }
+
   // ---------------------------------------------------------------- reports
 
   /**
@@ -827,82 +1415,33 @@ export class D1Repository implements Repository {
         `SELECT * FROM (
            SELECT p.id AS id, p.created_at AS at, 'purchase' AS kind,
              (SELECT COALESCE(SUM(l.amount), 0) FROM points_ledger l WHERE l.purchase_id = p.id AND l.type IN ('accrual', 'redeem')) AS points,
-             p.client_id AS client_id, c.name AS client_name, p.staff_id AS staff_id, p.id AS purchase_id, p.amount AS purchase_amount, p.status AS status
+             p.client_id AS client_id, c.name AS client_name, p.staff_id AS staff_id, p.id AS purchase_id, p.amount AS purchase_amount, p.status AS status,
+             NULL AS reason,
+             -- can staff still reverse it (item 8)? the balance after the reversal and "its gift was used"
+             (SELECT s.balance FROM client_stats s WHERE s.client_id = p.client_id) + p.points_redeemed - COALESCE(json_extract(p.result, '$.cashback'), 0) AS rev_balance,
+             EXISTS (SELECT 1 FROM rewards r WHERE r.unlocked_by_purchase = p.id AND r.status = 'used') AS rev_gift_used
            FROM (SELECT * FROM purchases ORDER BY created_at DESC LIMIT ?1) p JOIN clients c ON c.id = p.client_id
            UNION ALL
            SELECT 'rev-' || p.id, p.reversed_at, 'reversal',
              (SELECT COALESCE(SUM(l.amount), 0) FROM points_ledger l WHERE l.purchase_id = p.id AND l.type = 'reversal'),
-             p.client_id, c.name, p.reversed_by, p.id, p.amount, p.status
+             p.client_id, c.name, p.reversed_by, p.id, p.amount, p.status, p.reversed_reason, NULL, NULL
            FROM (SELECT * FROM purchases WHERE status = 'reversed' ORDER BY reversed_at DESC LIMIT ?1) p JOIN clients c ON c.id = p.client_id
            UNION ALL
            SELECT l.id, l.created_at,
              CASE l.type WHEN 'welcome' THEN 'welcome' WHEN 'redeem' THEN 'redeem' WHEN 'expire' THEN 'expire' ELSE 'manual' END,
-             l.amount, l.client_id, c.name, l.staff_id, NULL, NULL, NULL
+             l.amount, l.client_id, c.name, l.staff_id, NULL, NULL, NULL, CASE l.type WHEN 'manual_adjust' THEN l.reason END, NULL, NULL
            FROM (SELECT * FROM points_ledger WHERE purchase_id IS NULL ORDER BY created_at DESC LIMIT ?1) l JOIN clients c ON c.id = l.client_id
            UNION ALL
-           SELECT 'gift-' || r.id, r.used_at, 'gift_used', 0, r.client_id, c.name, NULL, NULL, NULL, NULL
+           SELECT 'gift-' || r.id, r.used_at, 'gift_used', 0, r.client_id, c.name, NULL, NULL, NULL, NULL, NULL, NULL, NULL
            FROM (SELECT * FROM rewards WHERE status = 'used' AND used_in_purchase IS NULL ORDER BY used_at DESC LIMIT ?1) r JOIN clients c ON c.id = r.client_id
+           UNION ALL
+           SELECT 'granted-' || r.id, r.unlocked_at, 'gift_granted', 0, r.client_id, c.name, r.granted_by, NULL, NULL, NULL, r.grant_reason, NULL, NULL
+           FROM (SELECT * FROM rewards WHERE granted_by IS NOT NULL ORDER BY unlocked_at DESC LIMIT ?1) r JOIN clients c ON c.id = r.client_id
          ) ORDER BY at DESC LIMIT ?1`,
       )
       .bind(limit)
       .all<Row>();
     return results;
-  }
-
-  /**
-   * Owner statistics. Aggregates run in SQL (the weekly histogram is grouped by
-   * the Monday of the Tashkent-local week, UTC+5 without DST), so the Worker
-   * never materialises purchase rows.
-   */
-  async statsRows(nowIso: string, since7d: string, since90d: string, since8w: string) {
-    const [counts, points, gifts, repeat, weekly] = await this.db.batch<Row>([
-      this.db
-        .prepare(
-          `SELECT
-             (SELECT COUNT(*) FROM clients) AS clients,
-             (SELECT COUNT(*) FROM clients WHERE created_at >= ?) AS clients_new_7d,
-             (SELECT COUNT(*) FROM purchases WHERE status = 'active') AS purchases,
-             (SELECT COUNT(*) FROM purchases WHERE status = 'active' AND created_at >= ? AND created_at <= ?) AS purchases_7d,
-             (SELECT COALESCE(SUM(amount), 0) FROM purchases WHERE status = 'active') AS revenue`,
-        )
-        .bind(since7d, since7d, nowIso),
-      // accrued - redeemed - expired = outstanding (reversals net into the side they undo).
-      this.db.prepare(
-        `SELECT
-           COALESCE(SUM(CASE WHEN type IN ('accrual', 'welcome') OR (type = 'manual_adjust' AND amount > 0) OR (type = 'reversal' AND amount < 0)
-                             THEN amount ELSE 0 END), 0) AS accrued,
-           COALESCE(SUM(CASE WHEN type = 'redeem' OR (type = 'manual_adjust' AND amount < 0) OR (type = 'reversal' AND amount > 0)
-                             THEN -amount ELSE 0 END), 0) AS redeemed,
-           COALESCE(SUM(CASE WHEN type = 'expire' THEN -amount ELSE 0 END), 0) AS expired,
-           COALESCE(SUM(amount), 0) AS outstanding
-         FROM points_ledger`,
-      ),
-      this.db.prepare(
-        `SELECT COALESCE(SUM(status <> 'revoked'), 0) AS unlocked, COALESCE(SUM(status = 'used'), 0) AS used FROM rewards`,
-      ),
-      this.db
-        .prepare(
-          `SELECT COUNT(*) AS buyers, COALESCE(SUM(n >= 2), 0) AS repeaters FROM (
-             SELECT client_id, COUNT(*) AS n FROM purchases
-             WHERE status = 'active' AND created_at >= ? AND created_at <= ? GROUP BY client_id)`,
-        )
-        .bind(since90d, nowIso),
-      // Monday of the local week: shift to Tashkent (+5h), go back 6 days, then forward to the next Monday.
-      this.db
-        .prepare(
-          `SELECT date(created_at, '+5 hours', '-6 days', 'weekday 1') AS week_start, COUNT(*) AS n
-           FROM purchases WHERE status = 'active' AND created_at >= ? AND created_at <= ?
-           GROUP BY week_start`,
-        )
-        .bind(since8w, nowIso),
-    ]);
-    return {
-      counts: counts!.results[0]!,
-      points: points!.results[0]!,
-      gifts: gifts!.results[0]!,
-      repeat: repeat!.results[0]!,
-      weekly: weekly!.results.map((r) => ({ weekStart: String(r.week_start), purchases: num(r.n) })),
-    };
   }
 
   /** Persist bot message attempts, one batch. Never throws. */
@@ -931,9 +1470,14 @@ export class D1Repository implements Repository {
   async wipeAll(): Promise<void> {
     await this.db.batch([
       this.db.prepare(`INSERT OR IGNORE INTO maintenance (flag) VALUES ('allow_ledger_delete')`),
+      // «Склад» (migrations 0012–0014): its own maintenance flag lifts the append-only guards.
+      this.db.prepare(`INSERT OR IGNORE INTO maintenance (flag) VALUES ('allow_stock_delete')`),
+      ...STOCK_TABLES.map((t) => this.db.prepare(`DELETE FROM ${t}`)),
+      this.db.prepare(`DELETE FROM maintenance WHERE flag = 'allow_stock_delete'`),
       ...[
         'points_ledger', 'card_moves', 'rewards', 'purchases', 'client_versions', 'notification_keys',
-        'notifications_log', 'important_dates', 'clients', 'staff', 'test_roles', 'tg_users',
+        'notifications_log', 'outbox', 'important_dates', 'client_stats', 'export_links', 'client_imports', 'import_updates', 'phone_credits', 'clients', 'staff', 'test_roles', 'tg_users',
+        'system_events', 'cron_runs', 'import_batches', 'web_link_tokens', 'web_session_versions', 'stats_daily', 'stats_buyers',
       ].map((t) => this.db.prepare(`DELETE FROM ${t}`)),
       this.db.prepare('DELETE FROM rules_versions WHERE id <> 1'),
       this.db.prepare(`DELETE FROM settings WHERE key NOT IN ('rules_version', 'clock_offset_days')`),
