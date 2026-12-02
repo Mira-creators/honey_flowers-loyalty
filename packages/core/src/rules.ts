@@ -103,6 +103,12 @@ export const loyaltyRulesSchema = z
      * may reverse (within reversalWindowHours); false: only the owner. Rules stored before it existed get true.
      */
     staffCanReverse: z.boolean().default(true),
+    /**
+     * API-5 (decision 01.12): may мёд of a card whose owner has not opened the bot yet (opened for a phone
+     * at delivery, or imported) be spent? false: it only accumulates until the client claims the card.
+     * Rules stored before it existed get false.
+     */
+    redeemBeforeClaim: z.boolean().default(false),
     /** May a discount reward (discount_pct) be combined with points in one order? */
     allowDiscountWithPoints: z.boolean(),
     /** Points credited once at registration. 0 disables. */

@@ -21,6 +21,7 @@ import {
   type NewClient,
   type Repository,
   type RulesVersion,
+  type ExtraWrites,
   type SavedState,
   type StaffMember,
   type StaffRole,
@@ -974,10 +975,12 @@ export class D1Repository implements Repository {
    * Persist an outcome atomically with an optimistic version check.
    * Statement order respects foreign keys: purchase before its ledger rows / card moves.
    */
-  async saveOutcome(clientId: string, o: Outcome, expectedVersion: number, after?: SavedState): Promise<void> {
+  async saveOutcome(clientId: string, o: Outcome, expectedVersion: number, after?: SavedState, extra?: ExtraWrites): Promise<void> {
     if (o.replayed) return;
     try {
-      await this.db.batch(this.outcomeStmts(clientId, o, expectedVersion, after));
+      // B4: other modules' statements (stock sale) go into the SAME batch after the version check:
+      // a conflict or any failing statement rolls back the loyalty facts and these writes together.
+      await this.db.batch([...this.outcomeStmts(clientId, o, expectedVersion, after), ...((extra ?? []) as D1PreparedStatement[])]);
     } catch (e) {
       throw D1Repository.mapWriteError(e);
     }

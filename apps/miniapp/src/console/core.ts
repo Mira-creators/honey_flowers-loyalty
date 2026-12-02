@@ -1,3 +1,4 @@
+import { fmtDay as fmtDayShared, fmtDateTime } from '../ui/dates';
 /** Owner console: shared state, delegated actions, URL-backed filters, formatting. */
 
 export type Section = 'overview' | 'clients' | 'ops' | 'cohorts' | 'import' | 'stock';
@@ -73,16 +74,10 @@ export const PRESETS: Array<[string, string, () => { from: string; to: string }]
   ['year', '12 месяцев', () => ({ from: addDays(todayKey(), -364), to: todayKey() })],
 ];
 
-const MONTHS = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
 const MONTHS_NOM = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
 
-/** '2026-09-03' → '3 сен 2026' (year omitted when it is the current one, unless forced). */
-export function fmtDay(key: string | null | undefined, withYear = false): string {
-  if (!key) return '—';
-  const [y, m, d] = key.slice(0, 10).split('-').map(Number) as [number, number, number];
-  const showYear = withYear || String(y) !== todayKey().slice(0, 4);
-  return `${d} ${MONTHS[m - 1]}${showYear ? ` ${y}` : ''}`;
-}
+/** UI-23: '2026-09-03' → '3 сен' (year when not the current one or forced) — the app-wide format, ui/dates.ts. */
+export const fmtDay = (key: string | null | undefined, withYear = false): string => fmtDayShared(key ? key.slice(0, 10) : key, 'ru', { year: withYear });
 export const monthName = (ym: string) => `${MONTHS_NOM[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
 
 /** ISO instant → Tashkent local 'YYYY-MM-DD HH:MM'. */
@@ -90,6 +85,8 @@ export function tashkent(iso: string | null | undefined): string {
   if (!iso) return '';
   return new Date(Date.parse(iso) + TZ_MS).toISOString().slice(0, 16).replace('T', ' ');
 }
+/** UI-23: an instant on screen — «27 ноя, 17:10» (CSV keeps tashkent(): sortable 'YYYY-MM-DD HH:MM'). */
+export const shownAt = (iso: string | null | undefined) => fmtDateTime(iso, 'ru');
 export const tashkentDay = (iso: string | null | undefined) => (iso ? tashkent(iso).slice(0, 10) : null);
 
 // ------------------------------------------------------------------ numbers / html

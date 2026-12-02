@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit",
     "e2e": "npm run build && node test/e2e.js",
     "e2e:demo": "npm run build && node test/e2e-demo.js",
-    "e2e:stock": "npm run build && node test/e2e-stock.js"
+    "e2e:stock": "npm run build && node test/e2e-stock.js",
+    "test": "node --experimental-strip-types --no-warnings test/dates.test.mjs"
   },
   "dependencies": {
     "@fontsource/cormorant-garamond": "5.3.0",

@@ -75,7 +75,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--c-focus); outlin
 .sheet::before { content: ""; display: block; width: 40px; height: 4px; border-radius: var(--r-pill); background: var(--c-line); margin: calc(-1 * var(--sp-2)) auto var(--sp-3); }
 .sheet-h { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); margin-bottom: var(--sp-2); }
 .sheet-h h4 { margin: 0; }
-.sheet-h .x { border: 0; background: var(--c-surface2); color: var(--c-muted); width: var(--tap-sm); height: var(--tap-sm); border-radius: 50%; display: grid; place-items: center; cursor: pointer; flex: none; }
+.sheet-h .x { border: 0; background: var(--c-surface2); color: var(--c-muted); width: var(--tap); height: var(--tap); border-radius: 50%; display: grid; place-items: center; cursor: pointer; flex: none; }
 .sheet-h .x svg { width: 18px; height: 18px; }
 .sheet-foot { position: sticky; bottom: calc(-1 * (var(--sp-6) + env(safe-area-inset-bottom, 0px))); background: var(--c-surface); padding: var(--sp-3) 0 var(--sp-1); margin-top: var(--sp-2); display: grid; gap: var(--sp-2); }
 
@@ -141,3 +141,55 @@ input:focus, select:focus, textarea:focus { border-color: var(--c-focus); outlin
 .kit-box { border: var(--line-w) dashed var(--c-line); border-radius: var(--r-card); }
 .kit-bar { flex-wrap: wrap; }
 .kit-bar .chips { order: 3; width: 100%; }
+
+/* ---------- UI-17: любая цель касания не меньше 44 px (Apple HIG, WCAG 2.5.5) ---------- */
+.b, .b.sm, .chip, .langs button, .seg2 button, .tog, .link, input, select { min-height: var(--tap); }
+.chip, .langs button { display: inline-flex; align-items: center; justify-content: center; }
+.back { display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 var(--sp-3) 0 0; margin-bottom: var(--sp-1); }
+.link { display: inline-flex; align-items: center; }
+/* Флажок: видимый квадрат 22 px, но нажимается вся строка с подписью высотой от 44 px. */
+.check { min-height: var(--tap); align-items: center; grid-template-columns: 24px 1fr; }
+.check input { width: 22px; height: 22px; margin: 0; }
+
+/* ---------- HF-003: итог и «Начислить» на кассе всегда видны над вкладками ---------- */
+.till-foot { position: sticky; bottom: calc(-1 * var(--sp-6)); z-index: 2; margin: var(--sp-2) calc(-1 * var(--gutter)) calc(-1 * var(--sp-6)); padding: var(--sp-2) var(--gutter) calc(var(--sp-2) + var(--sp-6)); background: var(--c-bg); border-top: var(--line-w) solid var(--c-line); box-shadow: 0 -10px 18px -14px var(--c-shadow); }
+.till-foot .calc { margin: 0 0 var(--sp-2); }
+.till-foot .b.big { margin: 0; }
+@media (max-height: 700px) {
+  .pad button { padding: var(--sp-2h) 0; }
+  .amount-disp { padding: 0; }
+}
+
+/* ---------- HF-004: «Правила» — списки видны целиком, кнопка сохранения не закрывает поля ---------- */
+.f.wide { grid-template-columns: 1fr; gap: var(--sp-1); }
+.f.wide select { width: 100%; white-space: normal; }
+.sticky-save { background: var(--c-bg); border-top: var(--line-w) solid var(--c-line); margin: var(--sp-4) calc(-1 * var(--gutter)) 0; padding: var(--sp-2) var(--gutter) var(--sp-1); box-shadow: 0 -10px 18px -14px var(--c-shadow); }
+/* a focused field is scrolled above the pinned button, not under it */
+.scr:has(.sticky-save), .scr:has(.till-foot) { scroll-padding-bottom: 140px; }
+@media (max-width: 420px) {
+  .cells-ed { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cells-ed label { grid-template-columns: auto 1fr; align-items: center; text-align: left; font-size: var(--fs-xs); }
+  .cells-ed select { font-size: var(--fs-sm); padding: var(--sp-2) var(--sp-2); }
+}
+
+/* UI-36: route arrows between honeycomb cells */
+#comb .c-route { fill: none; stroke: var(--c-muted); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; opacity: .75; }
+#comb .c-route.done { stroke: var(--c-accent-deep); opacity: .9; }
+
+/* ---------- B3: касса — сумма со «стереть» в одной строке, клавиши 00 и 000 ---------- */
+.amount-row { display: flex; align-items: center; gap: var(--sp-2); }
+.amount-row .amount-disp { flex: 1; min-width: 0; }
+.amount-row .erase { flex: none; width: var(--tap); height: var(--tap); border-radius: var(--r-md); border: var(--line-w) solid var(--c-line); background: var(--c-surface); color: var(--c-ink); font-size: var(--fs-lg); cursor: pointer; }
+.amount-row .erase:disabled { opacity: .35; }
+
+/* B3: on short phones (iPhone SE) the whole keypad stays above the pinned total */
+@media (max-height: 700px) {
+  .pad { gap: var(--sp-1); margin: var(--sp-1h) 0; }
+  .pad button { padding: 0; min-height: var(--tap); }
+  .amount-disp { font-size: var(--fs-2xl); }
+  .cl { padding: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-2); }
+  .cl { grid-template-columns: 40px minmax(0,1fr); }
+  .cl .ava { width: 40px; height: 40px; }
+  .till-foot .calc { padding: var(--sp-2) var(--sp-3); gap: 0; }
+  .back { min-height: var(--tap); margin-bottom: 0; }
+}

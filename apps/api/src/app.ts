@@ -28,6 +28,7 @@ const LOYALTY_STATUS: Record<LoyaltyErrorCode, number> = {
   REVERSAL_WINDOW_EXPIRED: 409,
   REVERSAL_GIFT_USED: 409,
   REVERSAL_POINTS_SPENT: 409,
+  REDEEM_NOT_CLAIMED: 409,
 };
 
 /** Build the Fastify app (no listen) — used by server.ts and tests. */

@@ -9,7 +9,8 @@ export type LoyaltyErrorCode =
   | 'IDEMPOTENCY_CONFLICT'
   | 'REVERSAL_WINDOW_EXPIRED'
   | 'REVERSAL_POINTS_SPENT'
-  | 'REVERSAL_GIFT_USED';
+  | 'REVERSAL_GIFT_USED'
+  | 'REDEEM_NOT_CLAIMED';
 
 /** Business rule violation. The API maps it to a 4xx response. */
 export class LoyaltyError extends Error {

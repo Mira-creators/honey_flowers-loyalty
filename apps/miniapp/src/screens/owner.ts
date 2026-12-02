@@ -58,7 +58,7 @@ function rulesView() {
   if (!d) return `<h2 class="h disp">Правила</h2>${errBox() || '<p class="mut">Загрузка…</p>'}`;
   const num = (id: string, label: string, v: number, step = 1, hint = '') => `<div class="f"><label for="${id}">${label}${hint ? `<small>${hint}</small>` : ''}</label><input type="number" inputmode="decimal" id="${id}" data-input="rule" data-key="${id}" step="${step}" min="0" value="${v}"></div>`;
   const levels = d.levels.map((l, i) => `<div class="lv-row"><input aria-label="Название уровня ${i + 1}" data-input="rule" data-key="lvname" data-i="${i}" value="${esc(l.name)}"><label class="mini">%<input type="number" min="0" max="50" data-input="rule" data-key="lvpct" data-i="${i}" value="${l.pct}"></label><label class="mini">${d.levelBy === 'count' ? 'от, покупок' : 'от, сум'}<input type="number" min="0" step="${d.levelBy === 'count' ? 1 : 100000}" data-input="rule" data-key="lvfrom" data-i="${i}" value="${l.from}" ${i === 0 ? 'disabled' : ''}></label></div>`).join('');
-  const sel = (key: string, label: string, v: string, opts: Array<[string, string]>) => `<div class="f"><label for="r-${key}">${label}</label><select id="r-${key}" data-change="rule" data-key="${key}">${opts.map(([o, l]) => `<option value="${o}" ${o === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`;
+  const sel = (key: string, label: string, v: string, opts: Array<[string, string]>) => `<div class="f wide"><label for="r-${key}">${label}</label><select id="r-${key}" data-change="rule" data-key="${key}">${opts.map(([o, l]) => `<option value="${o}" ${o === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`;
   const sw = (key: string, label: string, on: boolean, hint = '') => `<label class="switch-row" for="r-${key}"><span>${label}${hint ? `<br><small class="mut">${hint}</small>` : ''}</span><input type="checkbox" id="r-${key}" data-change="rule" data-key="${key}" ${on ? 'checked' : ''} style="width:22px;height:22px"></label>`;
   const sticky = d.levelMode === 'sticky';
   const levelRules = `<div class="fields">
@@ -77,6 +77,7 @@ function rulesView() {
     <div class="cells-ed">${cells}</div>
     <div class="sub">Мёд</div>
     <div class="fields">${num('maxRedeemPct', 'Оплата мёдом, до % заказа', d.maxRedeemPct)}${num('expiryDays', 'Сгорает без покупок через, дней', d.expiryDays)}<div class="f"><label for="warn">Напоминать за, дней<small>через запятую</small></label><input id="warn" data-input="rule" data-key="warn" value="${d.expiryWarnDays.join(', ')}"></div>${num('welcomeBonus', 'Приветственный бонус, мёда', d.welcomeBonus, 1000)}${num('reversalWindowHours', 'Отмена покупки возможна в течение, часов', d.reversalWindowHours ?? 24, 1, 'от 1 до 720; и только пока мёд и подарок за неё не потрачены')}</div>
+    ${sw('redeemBeforeClaim', 'Тратить мёд до входа клиента в бот', d.redeemBeforeClaim, 'Выключено — мёд карты, открытой по номеру или из импорта, только копится, пока клиент не зайдёт в бот')}
     <div class="sub">Отмена покупок</div>
     ${sw('staffCanReverse', 'Сотрудники могут отменять покупки', d.staffCanReverse, 'Выключено — отменять может только владелец')}
     <div class="sub">День рождения</div>
@@ -121,7 +122,7 @@ function applyRuleField(d: EditableRulesDTO, el: HTMLInputElement | HTMLSelectEl
   else if (k === 'levelBy') d.levelBy = v === 'sum' ? 'sum' : 'count';
   else if (k === 'levelWindowDays') d.levelWindowDays = v.trim() === '' ? null : Math.max(1, n);
   else if (k === 'lvwarn') d.levelResetWarnDays = v.split(/[,\s]+/).map(x => Math.round(+x)).filter(x => x > 0).sort((a, b) => b - a);
-  else if (k === 'staffCanReverse' || k === 'birthdayEnabled') (d as unknown as Record<string, boolean>)[k] = (el as HTMLInputElement).checked;
+  else if (k === 'staffCanReverse' || k === 'birthdayEnabled' || k === 'redeemBeforeClaim') (d as unknown as Record<string, boolean>)[k] = (el as HTMLInputElement).checked;
   else {
     // no silent clamping: −5 used to become 0 % and switch honey payment off for everyone (audit UI-9).
     // The raw number goes to the server, which answers with a clear Russian error.

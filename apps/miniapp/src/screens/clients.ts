@@ -6,6 +6,7 @@ import { THEMES } from '../config/themes';
 import { api, ApiErr, newIdempotencyKey } from '../api';
 import { tg } from '../tg';
 import { esc, fmt, toast, sheet, closeLayer, debounce } from '../ui/dom';
+import { fmtDay } from '../ui/dates';
 import { IC } from '../ui/icons';
 import { combSVG, giftSvg } from '../ui/comb';
 import { histRow } from './client';
@@ -37,8 +38,8 @@ export function relDays(iso: string | null): string {
   if (m < 12) return `${m} ${ruPlural(m, 'месяц', 'месяца', 'месяцев')} назад`;
   return 'больше года назад';
 }
-const dayRu = (ymd: string) => { const [y, m, d] = ymd.split('-').map(Number); return `${d} ${T('ru').months[(m || 1) - 1]} ${y}`; };
-const dateRu = (iso: string) => new Date(iso).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
+const dayRu = (ymd: string) => fmtDay(ymd, 'ru'); // UI-23
+const dateRu = (iso: string) => fmtDay(iso, 'ru'); // UI-23
 
 /* ---------------- views ---------------- */
 export function clientsView(): string {

@@ -39,6 +39,8 @@ const LOYALTY_MAP: Record<LoyaltyErrorCode, { status: number; code: ApiErrorCode
   REVERSAL_WINDOW_EXPIRED: { status: 409, code: 'conflict', message: '' },
   REVERSAL_GIFT_USED: { status: 409, code: 'conflict', message: '' },
   REVERSAL_POINTS_SPENT: { status: 409, code: 'conflict', message: '' },
+  // API-5: «только копить до привязки».
+  REDEEM_NOT_CLAIMED: { status: 409, code: 'conflict', message: 'Мёд с этой карты можно тратить, когда клиент зайдёт в бот: до этого он только копится' },
 };
 
 export function toApiError(err: unknown): { status: number; body: ApiError } {

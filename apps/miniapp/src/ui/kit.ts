@@ -39,7 +39,7 @@ export interface BtnOpts {
   /** Действие (data-act) — обработчик в actions. */
   act?: string; data?: Data; id?: string;
   variant?: BtnVariant;
-  /** sm — 36 px (вторичные в плотных списках), md — 44 px, lg — 52 px (главное действие кассы). */
+  /** sm — мелкий шрифт, но высота 44 px (UI-17); md — 44 px; lg — 52 px (главное действие кассы). */
   size?: 'sm' | 'md' | 'lg';
   full?: boolean; disabled?: boolean; busy?: boolean;
   /** Иконка (SVG) перед текстом. */

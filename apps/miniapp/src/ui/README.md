@@ -25,7 +25,7 @@
    - отступы `--sp-0…--sp-12` (шаг 4 px; есть промежуточные `--sp-1h` 6, `--sp-2h` 10, `--sp-3h` 14);
    - шрифт `--fs-2xs` 11 · `xs` 12 · `sm` 13 · `md` 15 · `lg` 17 · `xl` 20 · `2xl` 24 · `3xl` 31, `--fs-input` 16 (меньше — iPhone увеличивает экран при вводе);
    - скругления `--r-card`, `--r-btn` (из темы), `--r-xs` 8 · `sm` 12 · `md` 14 · `pill` · `sheet`;
-   - касание `--tap` 44 (минимум для любой кнопки), `--tap-lg` 52 (главная кнопка кассы), `--tap-sm` 36 (только вторичное в плотных списках);
+   - касание `--tap` 44 (минимум для любой кнопки), `--tap-lg` 52 (главная кнопка кассы). Меньше 44 px целей нет (UI-17), `--tap-sm` теперь тоже 44;
    - тени `--sh-1…3`, анимации `--dur-1…3`, `--ease`, слои `--z-*`.
    
    Свои числа допустимы только для геометрии рисунка (ширина иконки, высота графика).
@@ -35,7 +35,7 @@
 
 | Функция | Что это | Пример |
 | --- | --- | --- |
-| `btn(text, { act, variant, size, full, iconHtml, label, busy })` | кнопка | `btn('Продать', { act: 'stSell', variant: 'primary', size: 'lg', full: true })` |
+| `btn(text, { act, variant, size, full, iconHtml, label, busy })` | кнопка; `size: 'sm'` — мельче шрифт, высота всё равно 44 px | `btn('Продать', { act: 'stSell', variant: 'primary', size: 'lg', full: true })` |
 | `busy(key, el, fn)` | **защита от двойного нажатия**: пока `fn` идёт, повторные нажатия игнорируются, кнопка с кружком | `actions.stSell = el => busy('sell', el, () => api.sell(...))` |
 | `field({ id, label, hint, error, suffix, inputmode })`, `setFieldError(id, text)` | поле с подписью, подсказкой и ошибкой | `field({ id: 'qty', label: 'Стеблей', inputmode: 'numeric', suffix: 'шт' })` |
 | `card(html, { tone, titleHtml, asideHtml, over })` | карточка: `plain`, `soft`, `honey`, `raised` | |

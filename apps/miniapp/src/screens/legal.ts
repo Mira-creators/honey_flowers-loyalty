@@ -4,7 +4,7 @@
  * change (re-consent), and as in-app pages (also opened from the bot: `?page=rules|consent`).
  * The texts come from the server (GET /api/legal): templates with [placeholders], marked as a draft.
  */
-import type { LegalDocDTO } from '@honey/contracts';
+import type { LegalDocDTO, LegalDTO } from '@honey/contracts';
 import { S, actions, changes, app } from '../state';
 import { T } from '../config/texts';
 import { api, ApiErr } from '../api';
@@ -13,6 +13,11 @@ import { esc, toast } from '../ui/dom';
 
 const L = () => T(S.lang);
 let loading = false;
+
+/** UI-16: the texts in the client's language (Uzbek draft translation when there is one). */
+export function legalIn(l: LegalDTO, lang: string): { summary: string[]; rules: LegalDocDTO; consent: LegalDocDTO } {
+  return lang === 'uz' && l.uz ? l.uz : l;
+}
 
 /** Load the texts once (the bullets depend on the rules in force). */
 export function ensureLegal(): void {
@@ -36,7 +41,8 @@ function docHtml(d: LegalDocDTO) {
 export function legalPageView(): string {
   ensureLegal();
   const l = S.legal, t = L();
-  const doc = l ? (S.legalPage === 'consent' ? l.consent : l.rules) : null;
+  const loc = l ? legalIn(l, S.lang) : null;
+  const doc = loc ? (S.legalPage === 'consent' ? loc.consent : loc.rules) : null;
   return `<main class="scr legal" id="scr"><button class="back" data-act="closeLegal">${t.back}</button>
     ${l?.draft ? `<div class="draft-banner" role="note">⚠️ ${t.draft}</div>` : ''}
     ${doc ? docHtml(doc) : '<p class="mut">…</p>'}</main>`;
@@ -46,7 +52,7 @@ export function legalPageView(): string {
 export function consentBlock(): string {
   ensureLegal();
   const l = S.legal, t = L();
-  const bullets = l ? `<ul class="how">${l.summary.map(b => `<li>${esc(b)}</li>`).join('')}</ul>` : '<p class="mut">…</p>';
+  const bullets = l ? `<ul class="how">${legalIn(l, S.lang).summary.map(b => `<li>${esc(b)}</li>`).join('')}</ul>` : '<p class="mut">…</p>';
   return `<div class="how-card"><h3 class="disp">${t.howTitle}</h3>${bullets}
     <div class="legal-links"><button class="link" data-act="openLegal" data-page="rules">📄 ${t.rulesLink}</button><button class="link" data-act="openLegal" data-page="consent">🔒 ${t.consentLink}</button></div>
     ${l?.draft ? `<div class="draft-banner sm">⚠️ ${t.draft}</div>` : ''}

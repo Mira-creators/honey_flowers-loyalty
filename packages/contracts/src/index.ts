@@ -128,6 +128,8 @@ export interface LegalDTO {
   summary: string[];            // 3–4 bullets «Как работает Медовая карта», generated from the active rules
   rules: LegalDocDTO;
   consent: LegalDocDTO;
+  /** UI-16: Uzbek (Latin) draft translation — the client shows it when the language is uz. */
+  uz?: { summary: string[]; rules: LegalDocDTO; consent: LegalDocDTO };
 }
 /** POST /api/me/consent { version } → MeDTO. Before registration it is kept for this Telegram user. */
 export interface ConsentRequest { version: string }
@@ -253,6 +255,8 @@ export interface EditableRulesDTO {
   reversalWindowHours: number;
   /** Л8 «Сотрудники могут отменять покупки»: false = only the owner reverses. */
   staffCanReverse: boolean;
+  /** API-5: may мёд of a card not yet claimed in the bot be spent (false = it only accumulates). */
+  redeemBeforeClaim: boolean;
   /** Л1: 'sticky' = the level is kept while the client buys at least once per levelResetDays; 'rolling' = always the current metric. */
   levelMode: 'rolling' | 'sticky';
   levelBy: 'sum' | 'count';      // levels[].from are purchase counts ('count') or сум ('sum')

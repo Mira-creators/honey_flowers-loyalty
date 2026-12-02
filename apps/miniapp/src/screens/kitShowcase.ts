@@ -55,7 +55,7 @@ function page(): string {
 
     ${sec('Поля', `${field({ id: 'kitPhone', label: 'Телефон клиента', type: 'tel', inputmode: 'tel', placeholder: '+998 90 123 45 67', hint: 'Можно без +998' })}
       ${field({ id: 'kitSum', label: 'Сумма покупки', inputmode: 'numeric', suffix: 'сум', value: '440 000' })}
-      ${field({ id: 'kitErr', label: 'Код клиента', value: '12', error: 'Код — 6 цифр с карты клиента' })}
+      ${field({ id: 'kitErr', label: 'Код клиента', value: 'HF94', error: 'Код — HF и 4 цифры, как на карте клиента: HF9443' })}
       ${field({ id: 'kitSel', label: 'Повод', controlHtml: '<select id="kitSel"><option>Извинение</option><option>Праздник</option></select>' })}
       <div class="kit-row">${btn('Показать ошибку', { act: 'kitFieldErr', size: 'sm' })}${btn('Убрать ошибку', { act: 'kitFieldOk', size: 'sm' })}</div>`)}
 
@@ -90,7 +90,6 @@ export function openKitShowcase() {
 }
 
 let clicks = 0;
-actions.openKit = () => openKitShowcase();
 // closing re-renders the screen underneath, which sets its own back button again (audit CODE-19)
 actions.kitClose = () => { dark = null; paint(); closeLayer(); tg.backButton(null); app.render(); };
 actions.kitDark = el => { const v = el.dataset.v; dark = v === 'auto' ? null : v === 'dark'; paint(); openKitShowcase(); };

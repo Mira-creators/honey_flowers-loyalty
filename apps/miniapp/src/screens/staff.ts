@@ -5,11 +5,12 @@ import { GIFT_LABELS, REVERSE_REASONS } from '../config/texts';
 import { api, ApiErr, newIdempotencyKey } from '../api';
 import { tg } from '../tg';
 import { esc, fmt, toast, sheet, closeLayer, debounce } from '../ui/dom';
+import { fmtDay, fmtDateTime } from '../ui/dates';
 import { IC } from '../ui/icons';
 import { openGrantSheet } from './grantSheet';
 import { myCardButton } from './myCard';
 
-const dt = (iso: string) => new Date(iso).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const dt = (iso: string) => fmtDateTime(iso, 'ru'); // UI-23
 /** '+998901234567' → '+998 90 123 45 67'. */
 const prettyPhone = (p: string) => p.replace(/^\+998(\d{2})(\d{3})(\d{2})(\d{2})$/, '+998 $1 $2 $3 $4');
 const roleName = () => ({ florist: 'Сотрудник', manager: 'Сотрудник', owner: 'Владелец', client: 'Клиент' }[S.me!.role]);
@@ -57,17 +58,18 @@ function clientView() {
     <div class="cl"><div class="ava">${esc((c.name || '☎').slice(0, 1))}</div><div><b>${esc(c.name || 'Без имени')}</b> <span class="mut">${esc(c.code)}</span>${c.unclaimed ? ' <span class="badge unclaimed" title="Карта открыта на номер; клиент ещё не заходил в бот">ещё не в боте</span>' : ''}<div class="mut">${esc(c.phoneMasked)}</div><div class="mut">${esc(c.level.name)} · ${c.level.pct}% · ${fmt(c.balance)} мёда · соты ${c.card.filled}/${c.card.cells}</div></div></div>
     ${own ? '<div class="note-box warn">Это ваша карта. Нельзя проводить покупку на свою карту — попросите коллегу.</div>' : ''}
     ${S.me!.role === 'owner' && !own ? '<button class="b full" data-act="openGrant" style="margin:0 0 10px">🎁 Подарок или мёд без покупки</button>' : ''}
-    <div class="amount-disp" aria-live="polite">${amt ? fmt(amt) : '0'}<small>сум</small></div>
-    <div class="pad">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '000', '0', '⌫'].map(k => `<button data-act="key" data-k="${k}" aria-label="${k === '⌫' ? 'Стереть' : k}">${k}</button>`).join('')}</div>
+    <div class="amount-row"><div class="amount-disp" aria-live="polite">${amt ? fmt(amt) : '0'}<small>сум</small></div><button class="erase" data-act="key" data-k="⌫" aria-label="Стереть цифру" ${amt ? '' : 'disabled'}>⌫</button></div>
+    <div class="pad">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0', '000'].map(k => `<button data-act="key" data-k="${k}" aria-label="${k}">${k}</button>`).join('')}</div>
     <div class="seg2" role="group" aria-label="Канал"><button data-act="channel" data-v="store" aria-pressed="${st.channel === 'store'}">В магазине</button><button data-act="channel" data-v="delivery" aria-pressed="${st.channel === 'delivery'}">Доставка</button></div>
-    <button class="tog" data-act="redeem" aria-pressed="${st.redeem}" ${c.balance <= 0 ? 'disabled' : ''}><span>Оплатить мёдом${p ? ` · до ${fmt(p.maxRedeem)}` : ''}</span><span class="sw"></span></button>
-    ${gifts.length ? `<label class="fl" for="giftSel">Подарок клиента</label><select id="giftSel" data-change="gift"><option value="">Не применять</option>${gifts.map(g => `<option value="${esc(g.id)}" ${st.giftId === g.id ? 'selected' : ''}>${esc(GIFT_LABELS[g.type] ?? g.type)} ${g.source === 'grant' ? '(подарок владельца)' : g.source === 'birthday' ? `ко дню рождения, до ${esc(g.validUntil ?? '')}` : `(ячейка ${g.cell})`}</option>`).join('')}</select>` : ''}
+    <button class="tog" data-act="redeem" aria-pressed="${st.redeem}" ${c.balance <= 0 ? 'disabled' : ''}><span>Оплатить мёдом${p ? (p.maxRedeem > 0 ? ` · до ${fmt(p.maxRedeem)}` : ` · <span class="mut">${c.balance <= 0 ? 'мёда на счёте нет' : st.giftId ? 'не совмещается с подарком-скидкой' : 'недоступно для этой суммы'}</span>`) : c.balance <= 0 ? ' · <span class="mut">мёда на счёте нет</span>' : ''}</span><span class="sw"></span></button>
+    ${gifts.length ? `<label class="fl" for="giftSel">Подарок клиента</label><select id="giftSel" data-change="gift"><option value="">Не применять</option>${gifts.map(g => `<option value="${esc(g.id)}" ${st.giftId === g.id ? 'selected' : ''}>${esc(GIFT_LABELS[g.type] ?? g.type)} ${g.source === 'grant' ? '(подарок владельца)' : g.source === 'birthday' ? `ко дню рождения, до ${esc(fmtDay(g.validUntil, 'ru'))}` : `(ячейка ${g.cell})`}</option>`).join('')}</select>` : ''}
+    <div class="till-foot">
     <div class="calc">${amt ? (p ? `
       <span>К оплате деньгами: <b>${fmt(p.paid)} сум</b>${p.redeemed ? ` · мёдом ${fmt(p.redeemed)}` : ''}${p.discount ? ` · скидка ${fmt(p.discount)}` : ''}</span>
-      <span>Кешбэк ${p.pct}%: <b>+${fmt(p.cashback)} мёда</b></span>
-      <span>${p.cell ? `Соты: <b>ячейка ${p.cell}</b>${p.unlocksGift ? ` · откроется подарок: ${esc(GIFT_LABELS[p.giftType ?? ''] ?? 'сюрприз')} 🎁` : ''}` : p.cellBlockedReason === 'daily_limit' ? 'Ячейка не засчитается: сегодня уже была покупка' : `Ячейка не засчитается: покупка меньше ${fmt(S.me!.rules.minPurchaseForCell)} сум`}</span>`
+      <span>Кешбэк ${p.pct}%: <b>+${fmt(p.cashback)} мёда</b> · ${p.cell ? `сота <b>${p.cell}</b>${p.unlocksGift ? ` · откроется подарок: ${esc(GIFT_LABELS[p.giftType ?? ''] ?? 'сюрприз')} 🎁` : ''}` : p.cellBlockedReason === 'daily_limit' ? 'сота не засчитается: сегодня уже была покупка' : `сота не засчитается: меньше ${fmt(S.me!.rules.minPurchaseForCell)} сум`}</span>`
       : st.previewError ? `<span class="bad">${esc(st.previewError)}</span>` : '<span>Считаем…</span>') : '<span>Введите сумму покупки</span>'}</div>
-    <button class="b acc full big" data-act="charge" ${!amt || !p || st.busy || own ? 'disabled' : ''}>${st.busy ? 'Начисляем…' : 'Начислить'}</button>`;
+    <button class="b acc full big" data-act="charge" ${!amt || !p || st.busy || own ? 'disabled' : ''}>${st.busy ? 'Начисляем…' : 'Начислить'}</button>
+    </div>`; // HF-003: the total and «Начислить» stay pinned above the tabs on small phones
 }
 
 function doneView() {
@@ -138,7 +140,9 @@ actions.reloadRecent = () => loadRecent();
 actions.backToFind = () => { resetStaff(); app.render(); loadRecent(); };
 actions.key = el => {
   const k = el.dataset.k!, st = S.staff;
-  st.amount = k === '⌫' ? st.amount.slice(0, -1) : (st.amount === '0' ? '' : st.amount) + k;
+  // B3: «00» and «000» keys — 300 000 is «3 · 00 · 000»; zeros never lead the amount.
+  const cur = st.amount === '0' ? '' : st.amount;
+  st.amount = k === '⌫' ? cur.slice(0, -1) : !cur && k.startsWith('0') ? '' : cur + k;
   if (st.amount.length > 9) st.amount = st.amount.slice(0, 9);
   tg.haptic('light'); inputChanged();
 };

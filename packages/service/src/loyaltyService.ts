@@ -25,7 +25,7 @@ import {
   type PurchaseRecord,
   type Uzs,
 } from '@honey/core';
-import { ConcurrencyError, type ClientProfile, type LoadHint, type Repository, type StaffMember } from './repository.js';
+import { ConcurrencyError, type ClientProfile, type ExtraWrites, type LoadHint, type Repository, type StaffMember } from './repository.js';
 import type { Notifier } from './notifier.js';
 import { isUnlinkedTelegramId } from './phone.js';
 
@@ -123,6 +123,13 @@ export class LoyaltyService {
     fn: (ctx: CommandContext) => Outcome | { outcome: Outcome; extra: T },
     /** Rows the command needs beyond the latest history (bounded load); see Repository.loadClientState. */
     hint: Omit<LoadHint, 'now' | 'rules'> = {},
+    /**
+     * B4: writes of another module that must be committed in the SAME transaction as this outcome
+     * (see ExtraWrites). Called on every attempt with that attempt's outcome, so after a version
+     * conflict they are rebuilt from fresh state. Not called for a replay (the original attempt
+     * already wrote them together with the facts). May throw to abort before anything is written.
+     */
+    withWrites?: (r: { outcome: Outcome; state: ClientState; now: Date }) => ExtraWrites,
   ): Promise<CommandResult<T>> {
     let lastError: unknown = null;
     for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
@@ -135,9 +142,10 @@ export class LoyaltyService {
       const { state, version } = await this.repo.loadClientState(clientId, { ...hint, now, rules: rv.rules });
       const res = fn({ rules: rv.rules, rulesVersion: rv.id, state, now });
       const { outcome, extra } = 'outcome' in res ? res : { outcome: res, extra: undefined as T };
-      if (hasEffects(outcome)) {
+      const writes = withWrites && !outcome.replayed ? withWrites({ outcome, state, now }) : [];
+      if (hasEffects(outcome) || writes.length) {
         try {
-          await this.repo.saveOutcome(clientId, outcome, version, { rules: rv.rules, state: applyOutcome(state, outcome), now });
+          await this.repo.saveOutcome(clientId, outcome, version, { rules: rv.rules, state: applyOutcome(state, outcome), now }, writes.length ? writes : undefined);
         } catch (e) {
           if (e instanceof ConcurrencyError) {
             lastError = e;
@@ -332,6 +340,12 @@ export class LoyaltyService {
       redeemPoints?: Uzs;
       useRewardId?: string | null;
     },
+    /**
+     * B4 hook for «Склад» (A2): writes committed in the same transaction as the purchase — e.g. the
+     * stock sale rows. Receives the purchase as it will be saved (id, paid, honey redeemed, cashback).
+     * If they fail, the purchase is not saved either; on a replay they are not called (`replayed: true`).
+     */
+    opts: { withWrites?: (r: { purchase: PurchaseRecord; outcome: Outcome; now: Date }) => ExtraWrites } = {},
   ) {
     const client = await this.repo.findClientById(input.clientId);
     if (!client) throw new NotFoundError('client not found');
@@ -344,7 +358,7 @@ export class LoyaltyService {
     const { outcome } = await this.execute(
       client.id,
       ({ rules, state, now }) =>
-      applyPurchase(
+      (assertRedeemAllowed(rules, client, input.redeemPoints ?? 0, state, input.idempotencyKey), applyPurchase(
         rules,
         state,
         {
@@ -357,8 +371,9 @@ export class LoyaltyService {
           useRewardId: input.useRewardId ?? null,
         },
         now,
-      ),
+      )),
       { keys: [input.idempotencyKey], rewardIds: input.useRewardId ? [input.useRewardId] : [] },
+      opts.withWrites ? ({ outcome, now }) => opts.withWrites!({ purchase: outcome.purchase!, outcome, now }) : undefined,
     );
     const purchase = outcome.purchase!;
     // A replay of a purchase that was reversed meanwhile is surfaced explicitly.
@@ -370,7 +385,7 @@ export class LoyaltyService {
     if (!client) throw new NotFoundError('client not found');
     const { outcome, state } = await this.execute(
       client.id,
-      ({ rules, state, now }) => redeem(rules, state, { ...input, staffId: staff.id }, now),
+      ({ rules, state, now }) => (assertRedeemAllowed(rules, client, input.points ?? 1, state, input.idempotencyKey), redeem(rules, state, { ...input, staffId: staff.id }, now)),
       { keys: [input.idempotencyKey], rewardIds: input.rewardId ? [input.rewardId] : [] },
     );
     return { replayed: outcome.replayed, balance: balanceOf(state), events: outcome.events };
@@ -449,4 +464,18 @@ export function publicPurchase(p: PurchaseRecord) {
     reversedReason: p.reversedReason,
     result: p.result,
   };
+}
+
+/**
+ * API-5: a card whose owner has not opened the bot (telegramId < 0: opened for a phone or imported;
+ * demo records excluded) only accumulates мёд unless the owner allows spending it (rules.redeemBeforeClaim).
+ */
+export function redeemAllowed(rules: LoyaltyRules, client: Pick<ClientProfile, 'telegramId' | 'demo'>): boolean {
+  return rules.redeemBeforeClaim || client.telegramId >= 0 || !!client.demo;
+}
+function assertRedeemAllowed(rules: LoyaltyRules, client: ClientProfile, points: number, state: ClientState, key: string): void {
+  if (points <= 0 || redeemAllowed(rules, client)) return;
+  // A replay of an operation saved before the rule changed stays a replay.
+  if (state.purchases.some((p) => p.idempotencyKey === key) || state.ledger.some((l) => l.idempotencyKey === key)) return;
+  throw new LoyaltyError('REDEEM_NOT_CLAIMED', 'card not claimed in the bot yet: мёд can only be accumulated');
 }

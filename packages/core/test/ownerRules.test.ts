@@ -32,7 +32,9 @@ describe('owner rules: defaults', () => {
     expect(R.levels.tiers.map((t) => [t.title, t.cashbackPct, t.threshold])).toEqual([['Пчёлка', 1, 0], ['Королева улья', 3, 3], ['Золотой мёд', 5, 10]]);
     expect(R.welcomeBonus).toBe(15_000);
     expect(R.expiry).toMatchObject({ expiryDays: 180, expiryWarnDays: [14, 7, 1], onExpiry: 'balance_only' });
-    expect(R.honeycomb).toMatchObject({ minPurchaseForCell: 0, maxCellsPerDay: 1, afterLastCell: 'restart' });
+    // API-11 (Мираслав 01.12): from 50 000 сум; the questionnaire had 0.
+    expect(R.honeycomb).toMatchObject({ minPurchaseForCell: 50_000, maxCellsPerDay: 1, afterLastCell: 'restart' });
+    expect(R.redeemBeforeClaim).toBe(false); // API-5: мёд of an unclaimed card only accumulates
     expect(R.maxRedeemPct).toBe(50);
     expect(R.allowDiscountWithPoints).toBe(false);
     expect(R.cashbackCategories.delivery).toBe(false);

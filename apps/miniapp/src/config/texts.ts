@@ -4,7 +4,8 @@
  */
 import type { Lang } from '@honey/contracts';
 
-const ruPlural = (n: number, a: string, b: string, c: string) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 10 || h >= 20) ? b : c; };
+/** Russian plural (UI-27): 1 покупка, 2 покупки, 5 покупок. */
+export const ruPlural = (n: number, a: string, b: string, c: string) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 10 || h >= 20) ? b : c; };
 
 export const TEXTS = {
   ru: {
@@ -14,6 +15,11 @@ export const TEXTS = {
     hello: (n: string) => `Привет, ${n}!`,
     cardMeta: (c: number, f: number, t: number) => `Карта ${c} · <b>${f} из ${t}</b>`,
     ahead: (n: number) => n ? `сюрпризов впереди: <b>${n}</b>` : 'все сюрпризы открыты',
+    // B2 / UI-39: the next gift in purchases; UI-27: correct plural endings.
+    toGift: (n: number) => n <= 0 ? 'все подарки карты открыты' : n === 1 ? 'подарок — на <b>следующей</b> покупке' : `до подарка <b>${n}</b> ${ruPlural(n, 'покупка', 'покупки', 'покупок')}`,
+    cellN: (n: number) => `сота ${n}`, how: 'Как это работает', cardTitle: 'Моя карта', cardSub: 'Покажите флористу при покупке',
+    giftsSub: 'Подарки из сот и от магазина', giftsEmptyT: 'Подарков пока нет', historyEmptyT: 'Здесь появятся покупки и мёд',
+    historyEmpty: 'После первой покупки здесь будет видно, сколько мёда пришло и сколько потрачено.', profileTitle: 'Профиль',
     balLbl: 'Мёд на счёте · 1 мёд = 1 сум',
     unit: 'мёда',
     until: (d: string) => `действует до<br><b>${d}</b>`,
@@ -94,6 +100,10 @@ export const TEXTS = {
     hello: (n: string) => `Salom, ${n}!`,
     cardMeta: (c: number, f: number, t: number) => `${c}-karta · <b>${t} tadan ${f}</b>`,
     ahead: (n: number) => n ? `oldinda syurprizlar: <b>${n}</b>` : 'barcha syurprizlar ochildi',
+    toGift: (n: number) => n <= 0 ? 'kartadagi barcha sovg‘alar ochildi' : n === 1 ? 'sovg‘a — <b>keyingi</b> xaridda' : `sovg‘agacha yana <b>${n}</b> ta xarid`,
+    cellN: (n: number) => `${n}-katak`, how: 'Bu qanday ishlaydi', cardTitle: 'Mening kartam', cardSub: 'Xarid paytida floristga ko‘rsating',
+    giftsSub: 'Katakchalardagi va do‘kondan sovg‘alar', giftsEmptyT: 'Hozircha sovg‘alar yo‘q', historyEmptyT: 'Bu yerda xaridlar va asal ko‘rinadi',
+    historyEmpty: 'Birinchi xariddan so‘ng qancha asal kelgani va sarflangani shu yerda ko‘rinadi.', profileTitle: 'Profil',
     balLbl: "Hisobdagi asal · 1 asal = 1 so'm",
     unit: 'asal',
     until: (d: string) => `<b>${d}</b>gacha<br>amal qiladi`,

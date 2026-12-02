@@ -45,6 +45,8 @@ export const defaultRules: LoyaltyRules = {
   reversalWindowHours: 24,
   // Л8: «Сотрудники могут отменять покупки» — on by default, the owner switches it off in «Правила».
   staffCanReverse: true,
+  // API-5 (Мираслав 01.12): мёд of a card not yet claimed in the bot only accumulates.
+  redeemBeforeClaim: false,
   // Q11: the 10 % discount and мёд are never combined in one order.
   allowDiscountWithPoints: false,
   // Q12 / Л5: 15 000 мёда after registration, spendable at once (within the 50 % cap).
@@ -66,8 +68,9 @@ export const defaultRules: LoyaltyRules = {
       { cell: 6, type: 'free_delivery', title: 'Бесплатная доставка' },
       { cell: 10, type: 'discount_pct', value: 10, title: 'Скидка 10% на следующий заказ' },
     ],
-    // Q14: no minimum amount.
-    minPurchaseForCell: 0,
+    // API-11 (Мираслав 01.12, to be confirmed by the owner): a purchase moves the bee from 50 000 сум
+    // (was 0 by the questionnaire: a 1-сум purchase counted as a cell).
+    minPurchaseForCell: 50_000,
     // Q14 / Л2: all orders of a day are one purchase on the card.
     maxCellsPerDay: 1,
     // Q15 / Л11: after the 10th cell — a new cycle with the same gifts.
@@ -121,6 +124,8 @@ export const RULES_V1_PLACEHOLDER: LoyaltyRules = {
   maxPurchaseAmount: 100_000_000,
   reversalWindowHours: 24,
   staffCanReverse: true,
+  // API-5 (Мираслав 01.12): мёд of a card not yet claimed in the bot only accumulates.
+  redeemBeforeClaim: false,
   allowDiscountWithPoints: false,
   welcomeBonus: 0,
   cashbackCategories: { flowers: true, delivery: false, cards: true, wedding: true },

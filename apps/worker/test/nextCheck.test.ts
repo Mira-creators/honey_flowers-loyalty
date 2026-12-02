@@ -71,7 +71,7 @@ describe('next_check_on is computed precisely on every write', () => {
     const res = await runDailyJob(await createContext(testEnv), 5);
     expect(res).toMatchObject({ checked: 5, warned: 5, more: false });
     for (const id of due) expect(await nextOf(id)).toBe(plus(today(), 90 - 7));
-  });
+  }, 60_000); // heavy: ~1 s here, 13 s on a Windows laptop — the default 5 s is too short
 
   it('a rules change recomputes everybody in SQL, equal to the engine', async () => {
     for (let i = 0; i < 6; i++) {
