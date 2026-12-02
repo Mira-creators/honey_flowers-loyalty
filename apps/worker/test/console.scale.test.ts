@@ -162,7 +162,7 @@ describe('owner console at 2 000 clients / 20 000 purchases', () => {
       expect(b.buyers, b.bucket).toBe(new Set(purchases.filter((p) => !p.reversedAt && inRange(p.at, start, end)).map((p) => p.client)).size);
     }
     console.info(`API-10 year overview: cold ${cold.rowsRead} rows (${inBoth} purchases in both years), warm ${warm.rowsRead}`);
-  });
+  }, 60_000); // cold year view at 20 000 purchases: ~1 s here, 7 s on a Windows laptop
 
   it('clients: matches, sums and full keyset walk (export path) are exact', async () => {
     const from = daysAgo(179);
