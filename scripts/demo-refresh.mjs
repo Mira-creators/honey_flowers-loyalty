@@ -79,7 +79,7 @@ async function check() {
     add('позиций на складе 10+', o.items >= 10, `${o.items}`);
     add('просрочено 0–3 партии', overdue.count <= 3, `${overdue.count} партий на ${fmt(overdue.valueUzs)} сум`);
     add('просрочено ≤ 5 % стоимости склада', overdue.valueUzs <= value * 0.05, `${((overdue.valueUzs / value) * 100).toFixed(1)} % от ${fmt(value)} сум`);
-    add('под риском ≤ 20 % склада', fr.atRiskUzs <= value * 0.2, `${fmt(fr.atRiskUzs)} сум (${((fr.atRiskUzs / value) * 100).toFixed(1)} %)`);
+    add('под риском ≤ 40 % склада (сегодня + скоро — цветы оборачиваются за дни)', fr.atRiskUzs <= value * 0.4, `${fmt(fr.atRiskUzs)} сум (${((fr.atRiskUzs / value) * 100).toFixed(1)} %)`);
     add('на витрине 3–5 букетов', o.showcase.count >= 3 && o.showcase.count <= 5, `${o.showcase.count}`);
     add('одно или два списания ждут владелицу', o.pendingApprovals.length >= 1 && o.pendingApprovals.length <= 2, `${o.pendingApprovals.length}`);
     const newest = (o.lastReceipts || []).map((r) => String(r.date || r.receivedAt || r.createdAt || '').slice(0, 10)).sort().pop();
