@@ -1,0 +1,29 @@
+# «Сторож» (C7) — deployed by hand into the SHOP's Cloudflare account, not connected to GitHub.
+# Instructions: docs/запуск/Резервные копии.md
+name = "honey-guard"
+main = "worker.js"
+compatibility_date = "2026-10-01"
+workers_dev = true
+
+[triggers]
+# 21:17 UTC = 02:17 Tashkent — daily copy; :07 every hour — watchdog.
+crons = ["17 21 * * *", "7 * * * *"]
+
+[vars]
+BACKUP_CRON = "17 21 * * *"
+PROD_URL = "https://honeyflowers.PASTE-SUBDOMAIN.workers.dev"
+ACCOUNT_ID = "PASTE-ACCOUNT-ID"
+DATABASE_ID = "PASTE-DATABASE-ID-of-honey-loyalty-client"
+ALERT_CHAT_ID = "PASTE-CHAT-IDS"
+
+[[r2_buckets]]
+binding = "BACKUP_BUCKET"
+bucket_name = "honey-backups"
+
+[observability]
+enabled = true
+
+# Secrets (never in this file):
+#   npx wrangler secret put D1_EXPORT_TOKEN   # API token: Account → D1 → Edit, only this account
+#   npx wrangler secret put BOT_TOKEN         # the shop's bot, to send alerts
+#   npx wrangler secret put GUARD_KEY         # random string for manual /run
