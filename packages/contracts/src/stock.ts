@@ -276,6 +276,22 @@ export interface StockSaleResultDTO {
   warnings: string[];
 }
 
+/** POST /api/stock/sales/:id/reverse */
+export interface StockSaleReverseDTO { saleId: string; number: number; replayed: boolean; warnings: string[] }
+
+/** GET /api/stock/sales/recent */
+export interface StockRecentSaleDTO {
+  id: string; number: number; createdAt: string;
+  /** «№12, №14» */
+  bouquets: string;
+  total: number; paid: number; honeyRedeemed: number;
+  /** null = sold without a client. */
+  clientName: string | null; staffName: string | null;
+  reversed: boolean; reversedReason: string | null;
+  /** The window is open and this role may cancel (the server checks again, incl. spent honey). */
+  reversible: boolean;
+}
+
 // ------------------------------------------------------------------ write-offs, freshness
 
 export interface WriteoffRequest {

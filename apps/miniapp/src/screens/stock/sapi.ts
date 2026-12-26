@@ -3,7 +3,7 @@ import type {
   AssembleRequest, AssembleResultDTO, BouquetDTO, DisassembleRequest, DisassembleResultDTO, FreshnessDTO, PendingWriteoffDTO, ReceiptDetailDTO, ReceiptFormDTO, ReceiptListItemDTO,
   ReceiptPreviewDTO, ReceiptRequest, ReceiptResultDTO, SaveTemplateRequest, StockCatalogDTO, StockItemDTO, StockItemInput, StockOverviewDTO,
   StockSalePreviewDTO, StockSaleRequest, StockSaleResultDTO, StockStatusDTO, StockTemplateDTO, WriteoffRequest, WriteoffResultDTO, ApiError,
-  OwnerSupplierDTO, OwnerTemplateDTO, StockSupplierDTO, SupplierInput, TemplateInput,
+  OwnerSupplierDTO, OwnerTemplateDTO, StockRecentSaleDTO, StockSaleReverseDTO, StockSupplierDTO, SupplierInput, TemplateInput,
 } from '@honey/contracts';
 import { getTestUser } from '../../api';
 import { tg } from '../../tg';
@@ -57,6 +57,8 @@ export const sapi = {
   salePreview: (b: Omit<StockSaleRequest, 'idempotencyKey'>) => post<StockSalePreviewDTO>('/api/stock/sales/preview', b),
   sale: (b: StockSaleRequest) => post<StockSaleResultDTO>('/api/stock/sales', b),
   retryLoyalty: (sid: string, withoutRedeem = false) => post<StockSaleResultDTO>(`/api/stock/sales/${id(sid)}/loyalty`, { withoutRedeem }),
+  recentSales: () => get<StockRecentSaleDTO[]>('/api/stock/sales/recent'),
+  reverseSale: (sid: string, reason: string) => post<StockSaleReverseDTO>(`/api/stock/sales/${id(sid)}/reverse`, { reason }),
   receiptForm: () => get<ReceiptFormDTO>('/api/stock/receipts/form'),
   receiptPreview: (b: ReceiptRequest) => post<ReceiptPreviewDTO>('/api/stock/receipts/preview', b),
   receipt: (b: ReceiptRequest) => post<ReceiptResultDTO>('/api/stock/receipts', b),
