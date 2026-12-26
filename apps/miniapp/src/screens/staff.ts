@@ -27,7 +27,7 @@ function findView() {
   const offer = st.phoneCandidate ? `<div class="note-box phone-offer"><span>Клиента с номером <b>${esc(prettyPhone(st.phoneCandidate))}</b> ещё нет в программе. Можно начислить покупку на номер: мёд и соты сохранятся, а когда клиент зайдёт в бот с этим номером, карта станет его (+ приветственный бонус).</span>
     <button class="b acc full" data-act="creditPhone">Начислить на номер ${esc(prettyPhone(st.phoneCandidate))}</button></div>` : '';
   return `<h2 class="h disp">Начислить покупку</h2>
-    ${tg.canScan() ? `<button class="b acc full big" data-act="scan">${IC.scan}Сканировать QR клиента</button>` : `<div class="note-box">Сканер QR работает внутри Telegram. В браузере найдите клиента по телефону или коду карты.</div>`}
+    ${tg.canScan() ? `<button class="b acc full big" data-act="scan">${IC.scan}Сканировать QR клиента</button>` : `<div class="note-box">Сканер QR работает только в Telegram на телефоне. Здесь найдите клиента по телефону или коду карты.</div>`}
     <div class="search"><input id="q" placeholder="Телефон или код карты (HF…)" value="${esc(st.query)}" inputmode="search" autocomplete="off" enterkeyhint="search"><button class="b" data-act="search" aria-label="Найти">${IC.search}</button></div>
     ${matches}${offer}
     ${recentBlock()}`;
