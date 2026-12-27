@@ -18,6 +18,7 @@ export type StockAction =
   | 'bouquet.disassemble'
   | 'template.save'
   | 'sale.post'
+  | 'sale.reverse'
   | 'writeoff.post'
   | 'writeoff.approve'
   | 'freshness.read'
@@ -40,6 +41,7 @@ const TABLE: Record<Exclude<StockAction, 'receipt.post'>, StockRole[]> = {
   'bouquet.disassemble': STAFF,
   'template.save': STAFF,
   'sale.post': STAFF,
+  'sale.reverse': STAFF,
   'writeoff.post': STAFF,
   'writeoff.approve': OWNER,
   'freshness.read': STAFF,

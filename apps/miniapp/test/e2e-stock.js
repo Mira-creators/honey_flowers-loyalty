@@ -359,6 +359,23 @@ const curl = (user, method, p, body) => fetch(BASE + p, { method, headers: { "X-
     const cl = open(C, "Гульнора");
     check("client: no stock tabs", await cl.until(() => cl.text().includes("Гульнора") || cl.q("#comb")) && !cl.q('[data-act="stTab"]') && !cl.q('[data-act="stOwnerStock"]'), cl.text().slice(0, 200));
     check("no page errors", [ow, fl, cl, rf].every((x) => x.errors.length === 0), [ow, fl, cl, rf].flatMap((x) => x.errors).join(" | "));
+
+    // ---------- cancelling a sale from «Витрина» → «Последние продажи» ----------
+    const honeyNow = async () => (await curl(C, "GET", "/api/me")).body.client.balance;
+    const cs = open(F, "Дилноза");
+    await cs.until(() => cs.q('[data-act="stTab"][data-tab="showcase"]'));
+    cs.act("stTab", '[data-tab="showcase"]');
+    check("cancel sale: recent sales listed", await cs.until(() => cs.text().includes("Последние продажи") && cs.q('[data-act="stSaleReverse"]')), cs.text().slice(-300));
+    const saleId = (await curl(F, "GET", "/api/stock/sales/recent")).body.find((x) => x.clientName === "Гульнора" && x.reversible).id;
+    const honeyBefore = await honeyNow();
+    cs.act("stSaleReverse", `[data-id="${saleId}"]`);
+    await cs.until(() => cs.q("#stSrYes"));
+    cs.q("#stSrYes").click(); await wait(30);
+    check("cancel sale: a reason is required", cs.toasts().includes("Укажите причину"), cs.toasts());
+    cs.q("#stSrReason").value = "ошибка кассы"; cs.q("#stSrYes").click();
+    check("cancel sale: cancelled, bouquet on the showcase", await cs.until(() => cs.toasts().includes("Продажа отменена") && cs.q(`[data-sale="${saleId}"]`)?.textContent.includes("отменена") && !cs.q(`[data-act="stSaleReverse"][data-id="${saleId}"]`)), cs.toasts() + " // " + cs.text().slice(-300));
+    check("cancel sale: client's honey taken back", (await honeyNow()) < honeyBefore, `${honeyBefore} → ${await honeyNow()}`);
+    check("cancel sale: no page errors", cs.errors.length === 0, cs.errors.join(" | "));
   } catch (e) {
     results.push(["FAIL", "CRASH", e.stack]);
   }
