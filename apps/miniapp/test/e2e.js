@@ -43,6 +43,13 @@ function open(testUser, name) {
   };
   return api;
 }
+// Telegram on a phone: the native scanner hands the page the text of whatever QR it sees, until the callback returns true.
+const phoneCamera = (x, user, qrText) => {
+  const browserFetch = x.w.fetch; // the stub has no signed initData: keep the test login while "inside Telegram"
+  x.w.fetch = (u, o) => { const { Authorization, ...h } = o?.headers ?? {}; return browserFetch(u, { ...o, headers: { ...h, "X-Test-User": String(user), "X-Test-Key": KEY } }); };
+  x.w.Telegram = { WebApp: { initData: "e2e", platform: "android", isVersionAtLeast: () => true, onEvent() {}, offEvent() {}, showScanQrPopup: (_p, cb) => { setTimeout(() => cb(qrText), 20); } } };
+  return () => { x.w.fetch = browserFetch; delete x.w.Telegram; };
+};
 // Owner tab: with «Склад» on (STOCK_ENABLED) Правила / Команда / Журнал live in «Ещё».
 const ownerTab = (x, name) => { if (x.q(`[data-act="otab"][data-tab="${name}"]`)) x.act("otab", `[data-tab="${name}"]`); else { x.act("stMore"); x.act("stMoreGo", `[data-tab="${name}"]`); } };
 const curl = (user, method, p, body) => fetch(BASE + p, { method, headers: { "X-Test-User": String(user), "X-Test-Key": KEY, "X-Test-Name": "Curl", "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined }).then(async r => ({ status: r.status, body: await r.json().catch(() => null) }));
@@ -113,8 +120,13 @@ const curl = (user, method, p, body) => fetch(BASE + p, { method, headers: { "X-
 
   // two more purchases via UI → 3rd cell gift
   for (let i = 0; i < 2; i++) {
+    const phoneOff = i === 0 ? phoneCamera(sb, B, "HF:" + code) : null; // what the client's card really encodes (src/ui/cardQr.ts)
     sb.act("nextBuy"); await wait(30);
-    sb.q("#q").value = code; sb.act("search");
+    if (i === 0) {
+      sb.act("scan");
+      check("staff: client found by scanning the card QR", await sb.until(() => sb.text().includes("Дилноза") && sb.q(".pad")), sb.toasts() || sb.text().slice(0, 160));
+      phoneOff(); // back to the browser mode of the other checks
+    } else { sb.q("#q").value = code; sb.act("search"); }
     await sb.until(() => sb.q(".pad"));
     for (const k of ["2", "0", "0", "000"]) sb.act("key", `[data-k="${k}"]`);
     await sb.until(() => sb.text().includes("Кешбэк"));

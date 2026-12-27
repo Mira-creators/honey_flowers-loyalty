@@ -1,4 +1,5 @@
 /** Thin wrapper over Telegram.WebApp so the rest of the app works in a plain browser too. */
+import { isCardQr } from './ui/cardQr';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 declare global { interface Window { Telegram?: any } }
 const W = (): any => window.Telegram?.WebApp;
@@ -44,7 +45,7 @@ export const tg = {
       try {
         w.showScanQrPopup({ text }, (data: string) => {
           if (done) return true;
-          if (!/^HF:?\s*\d{4,6}$/i.test(String(data).trim())) { tg.haptic('error'); return false; } // not a honey card: keep scanning
+          if (!isCardQr(String(data))) { tg.haptic('error'); return false; } // not a honey card: keep scanning
           done = true; w.offEvent?.('scanQrPopupClosed', closed); res(data); return true;
         });
       } catch { done = true; w.offEvent?.('scanQrPopupClosed', closed); res(null); }
