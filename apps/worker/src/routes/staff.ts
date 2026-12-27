@@ -288,7 +288,7 @@ staffRoutes.post('/purchase/:id/reverse', async (c) => {
   assertNotOwnCard(app, caller, await ensureClient(app, purchase.clientId));
   // a purchase made by a bouquet sale is reversed together with the sale, never alone (audit API-4)
   if (purchase.idempotencyKey?.startsWith('sale:')) {
-    throw new HttpError(409, 'conflict', 'Эта покупка создана продажей букета со склада — её отменяют вместе с продажей. Обратитесь к владелице');
+    throw new HttpError(409, 'conflict', 'Эта покупка создана продажей букета со склада — её отменяют вместе с продажей: «Витрина» → «Последние продажи»');
   }
   const staff = actingStaff(caller);
   const res = await app.service.execute(purchase.clientId, ({ rules, state, now }) => {

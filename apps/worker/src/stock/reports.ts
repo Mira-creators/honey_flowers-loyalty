@@ -42,7 +42,7 @@ export async function overview(app: AppContext, cfg: StockConfig, viewer: Viewer
          FROM (SELECT * FROM stock_docs WHERE kind = 'receipt' AND status IN ('posted','cancelled') ORDER BY number DESC LIMIT 5) d
          LEFT JOIN stock_suppliers s ON s.id = d.supplier_id ORDER BY d.number DESC`,
     ),
-    db.prepare(`SELECT COUNT(*) AS n FROM stock_sales WHERE loyalty_status IN ('pending','failed')`),
+    db.prepare(`SELECT COUNT(*) AS n FROM stock_sales WHERE loyalty_status IN ('pending','failed') AND status = 'paid'`),
     db.prepare(`SELECT l.item_id, i.name, SUM(l.qty_on_hand) AS qty FROM stock_lots l JOIN stock_items i ON i.id = l.item_id WHERE l.kind = 'deficit' AND l.qty_on_hand < 0 GROUP BY l.item_id`),
     db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(price_current_uzs), 0) AS v FROM stock_bouquets WHERE status IN ('assembled','on_showcase')`),
   ]);

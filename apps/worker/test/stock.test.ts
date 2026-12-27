@@ -305,7 +305,7 @@ describe('guards and access', () => {
       ['GET', '/api/stock/status'], ['GET', '/api/stock/catalog'], ['GET', '/api/stock/templates'], ['GET', '/api/stock/suppliers'], ['GET', '/api/stock/receipts/form'],
       ['POST', '/api/stock/receipts/preview'], ['POST', '/api/stock/receipts'], ['GET', '/api/stock/receipts'], ['POST', '/api/stock/bouquets'], ['GET', '/api/stock/bouquets'],
       ['POST', '/api/stock/bouquets/x/showcase'], ['POST', '/api/stock/bouquets/x/disassemble'], ['POST', '/api/stock/bouquets/x/cancel'], ['POST', '/api/stock/sales/preview'],
-      ['POST', '/api/stock/sales'], ['POST', '/api/stock/sales/x/loyalty'], ['POST', '/api/stock/writeoffs'], ['GET', '/api/stock/freshness'], ['POST', '/api/stock/lots/x/priority'],
+      ['POST', '/api/stock/sales'], ['POST', '/api/stock/sales/x/loyalty'], ['GET', '/api/stock/sales/recent'], ['POST', '/api/stock/sales/x/reverse'], ['POST', '/api/stock/writeoffs'], ['GET', '/api/stock/freshness'], ['POST', '/api/stock/lots/x/priority'],
       ['POST', '/api/stock/templates'], ['GET', '/api/stock/items/x'], ['GET', '/api/stock/bouquets/x'],
     ];
     const owner: Array<[string, string]> = [

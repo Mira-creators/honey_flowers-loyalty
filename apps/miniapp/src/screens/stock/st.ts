@@ -1,7 +1,7 @@
 /** «Склад» screens: state and shared helpers (catalog cache with ETag, phone-side FIFO cost). */
 import type {
   BouquetDTO, FreshnessDTO, ReceiptFormDTO, ReceiptListItemDTO, ReceiptPreviewDTO, StockCatalogDTO, StockItemDTO, StockOverviewDTO, StockSalePreviewDTO,
-  StockSaleResultDTO, StockStatusDTO, StockTemplateDTO, ClientSummaryDTO, StockShortDetails,
+  StockRecentSaleDTO, StockSaleResultDTO, StockStatusDTO, StockTemplateDTO, ClientSummaryDTO, StockShortDetails,
 } from '@honey/contracts';
 import { bouquetCost, pickLots, shareLevel, shares, shortageOf, suggestPrice, type CostLine, type UndoEntry } from '@honey/stock';
 import { newIdempotencyKey } from '../../api';
@@ -59,6 +59,7 @@ export const ST = {
     result: null as StockSaleResultDTO | null,
   },
   showcase: null as BouquetDTO[] | null,
+  recentSales: [] as StockRecentSaleDTO[],
   fresh: null as FreshnessDTO | null,
   overview: null as StockOverviewDTO | null,
   receipt: {

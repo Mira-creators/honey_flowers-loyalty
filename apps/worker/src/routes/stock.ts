@@ -8,7 +8,7 @@ import { assemble, cancelAssembly, disassemble, listOpenBouquets, loadBouquet, t
 import { getCatalog, getItem, listSuppliers, listTemplates, saveTemplate } from '../stock/catalog.js';
 import { actorOf, loadConfig, requireStock } from '../stock/core.js';
 import { correctReceipt, listReceipts, postReceipt, previewReceipt, receiptDetail, receiptForm, viewerOf } from '../stock/receipts.js';
-import { postSale, previewSale, retryLoyalty } from '../stock/sales.js';
+import { postSale, previewSale, recentSales, retryLoyalty, reverseSale } from '../stock/sales.js';
 import { freshness, postWriteoff, setLotPriority } from '../stock/writeoffs.js';
 
 /**
@@ -136,6 +136,15 @@ stockRoutes.post('/sales', async (c) => {
 stockRoutes.post('/sales/:id/loyalty', async (c) => {
   const app = c.get('app');
   return c.json(await retryLoyalty(app, c.get('caller'), c.req.param('id'), await loadConfig(app.repo.db), await c.req.json().catch(() => ({}))));
+});
+
+stockRoutes.get('/sales/recent', async (c) => {
+  const app = c.get('app');
+  return c.json(await recentSales(app, c.get('caller'), await loadConfig(app.repo.db)));
+});
+stockRoutes.post('/sales/:id/reverse', async (c) => {
+  const app = c.get('app');
+  return c.json(await reverseSale(app, c.get('caller'), c.req.param('id'), await loadConfig(app.repo.db), await c.req.json().catch(() => ({}))));
 });
 
 // ------------------------------------------------------------------ write-offs, freshness
