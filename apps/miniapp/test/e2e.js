@@ -260,8 +260,10 @@ const curl = (user, method, p, body) => fetch(BASE + p, { method, headers: { "X-
   // ---------- language ----------
   ca.act("tab", '[data-tab="profile"]'); await wait(50); ca.act("lang", '[data-l="uz"]');
   check("client: uz language", await ca.until(() => ca.text().includes("Tarix")), ca.text().slice(0, 100));
-  const meLang = (await curl(A, "GET", "/api/me")).body;
-  check("client: language saved on server", meLang.client.lang === "uz", meLang.client.lang);
+  // the screen switches at once, the save goes in the background (HF-017): wait for the server's value
+  let savedLang = "";
+  for (let i = 0; i < 25 && savedLang !== "uz"; i++) { savedLang = (await curl(A, "GET", "/api/me")).body.client.lang; if (savedLang !== "uz") await wait(80); }
+  check("client: language saved on server", savedLang === "uz", savedLang);
 
   // ---------- B1: design-system showcase (test panel) and double-tap guard ----------
   {
